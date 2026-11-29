@@ -16,6 +16,7 @@ using Etherna.SwarmSdk.Exceptions;
 using Etherna.SwarmSdk.Models;
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -36,6 +37,49 @@ namespace Etherna.SwarmSdk.Stores
         ];
         
         // Tests.
+        /// <summary>
+        /// The two failures of a missing chunk asked twice are one: the threshold of one more failure lets the read
+        /// go on to the chunk asked after them
+        /// </summary>
+        [Fact]
+        public async Task GetManyCountsARepeatedHashOnceTowardTheThresholds()
+        {
+            // Setup.
+            var chunkStore = new ReadCountingChunkStore();
+            var chunk = SwarmCac.BuildFromData("3333333333333333333333333333333333333333333333333333333333333333", Encoding.UTF8.GetBytes("found"));
+            await chunkStore.AddAsync(chunk);
+            SwarmHash missingHash = "4444444444444444444444444444444444444444444444444444444444444444";
+
+            // Run.
+            var results = await chunkStore.GetAsync([missingHash, missingHash, chunk.Hash], canReturnAfterFailed: 2);
+
+            // Assert.
+            Assert.Equal(chunk.Hash, Assert.Single(results).Key);
+            Assert.Equal(1, chunkStore.Reads[missingHash]);
+        }
+
+        [Fact]
+        public async Task GetManyReadsARepeatedHashOnce()
+        {
+            // Setup.
+            var chunkStore = new ReadCountingChunkStore();
+            var firstChunk = SwarmCac.BuildFromData("1111111111111111111111111111111111111111111111111111111111111111", Encoding.UTF8.GetBytes("first"));
+            var secondChunk = SwarmCac.BuildFromData("2222222222222222222222222222222222222222222222222222222222222222", Encoding.UTF8.GetBytes("second"));
+            await chunkStore.AddAsync(firstChunk);
+            await chunkStore.AddAsync(secondChunk);
+
+            // Run.
+            var results = await chunkStore.GetAsync(
+                [firstChunk.Hash, firstChunk.Hash, secondChunk.Hash, firstChunk.Hash]);
+
+            // Assert.
+            Assert.Equal(2, results.Count);
+            Assert.Equal(firstChunk.Hash, results[firstChunk.Hash]?.Hash);
+            Assert.Equal(secondChunk.Hash, results[secondChunk.Hash]?.Hash);
+            Assert.Equal(1, chunkStore.Reads[firstChunk.Hash]);
+            Assert.Equal(1, chunkStore.Reads[secondChunk.Hash]);
+        }
+
         [Fact]
         public async Task TryGetAnswersNullOnNotFoundChunk()
         {

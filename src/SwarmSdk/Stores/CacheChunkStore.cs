@@ -61,8 +61,8 @@ namespace Etherna.SwarmSdk.Stores
             var results = new Dictionary<SwarmHash, SwarmChunk?>();
             var missedHashes = new List<SwarmHash>();
             
-            // Try read chunks from cache.
-            foreach (var hash in hashes)
+            // Try read chunks from cache. A hash asked more than once is read once.
+            foreach (var hash in hashes.Distinct())
                 if (ChunksCache.TryGetValue(hash, out var chunk))
                     results.Add(hash, chunk);
                 else

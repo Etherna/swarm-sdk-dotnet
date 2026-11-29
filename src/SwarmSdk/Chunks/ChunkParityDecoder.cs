@@ -35,7 +35,7 @@ namespace Etherna.SwarmSdk.Chunks
 
         // Fields.
         private readonly IReadOnlyChunkStore chunkStore;
-        private readonly Dictionary<SwarmHash, int> hashIndexMap = new();
+        private readonly Dictionary<SwarmHash, List<int>> hashIndexesMap = new(); //a content can repeat a chunk
 
         private readonly SwarmShardReference[] _shardReferences;
         private readonly byte[][] shardsBuffer; //byte[i] could be null when relative chunk is not present
@@ -70,7 +70,12 @@ namespace Etherna.SwarmSdk.Chunks
             dataShardsAmount = _shardReferences.Count(r => !r.IsParity);
 
             for (var i = 0; i < _shardReferences.Length; i++)
-                hashIndexMap[_shardReferences[i].Reference.Hash] = i;
+            {
+                var hash = _shardReferences[i].Reference.Hash;
+                if (!hashIndexesMap.TryGetValue(hash, out var indexes))
+                    hashIndexesMap[hash] = indexes = [];
+                indexes.Add(i);
+            }
         }
 
         // Properties.
@@ -170,15 +175,17 @@ namespace Etherna.SwarmSdk.Chunks
                 throw new ArgumentException("Not all fetching references are contained into shard references");
             
             // Verify if required chunks are already available.
-            var hashesToQuery = fetchReferences.Where(r => shardsBuffer[hashIndexMap[r.Hash]] == null!)
-                .Select(r => r.Hash)
+            var hashesToQuery = fetchReferences.Select(r => r.Hash)
+                .Distinct()
+                .Where(h => shardsBuffer[hashIndexesMap[h][0]] == null!)
                 .ToArray();
             if (hashesToQuery.Length == 0)
                 return;
 
             // Fetch chunks.
             foreach (var hash in hashesToQuery)
-                requestedShards[hashIndexMap[hash]] = true;
+                foreach (var i in hashIndexesMap[hash])
+                    requestedShards[i] = true;
             var results = await chunkStore.GetAsync(
                 hashesToQuery,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -191,13 +198,7 @@ namespace Etherna.SwarmSdk.Chunks
                     missingChunks = true;
 
                 if (chunk != null)
-                {
-                    // Store found chunk. Pad data with zeros if it is smaller than SpanDataSize.
-                    var spanData = new byte[SwarmCac.SpanDataSize];
-                    chunk.GetFullPayload().CopyTo(spanData);
-                    shardsBuffer[hashIndexMap[hash]] = spanData;
-                    fetchedLengths[hashIndexMap[hash]] = chunk.GetFullPayload().Length;
-                }
+                    StoreFetchedChunk(hash, chunk);
                 else
                     missingChunks = true;
             }
@@ -221,9 +222,9 @@ namespace Etherna.SwarmSdk.Chunks
 
         public bool HasChunk(SwarmHash hash)
         {
-            if (!hashIndexMap.TryGetValue(hash, out var i))
+            if (!hashIndexesMap.TryGetValue(hash, out var indexes))
                 return false;
-            return shardsBuffer[i] != null!;
+            return shardsBuffer[indexes[0]] != null!;
         }
 
         /// <summary>
@@ -334,9 +335,12 @@ namespace Etherna.SwarmSdk.Chunks
 
         public SwarmCac? TryGetChunk(SwarmHash hash)
         {
-            if (!hashIndexMap.TryGetValue(hash, out var i) ||
-                shardsBuffer[i] == null!)
+            //the shards of a repeated chunk are filled together, with the same bytes: the first one tells. A chunk
+            //repeated before the last data shard is a full one
+            if (!hashIndexesMap.TryGetValue(hash, out var indexes) ||
+                shardsBuffer[indexes[0]] == null!)
                 return null;
+            var i = indexes[0];
 
             // A fetched chunk is handed back as it was fetched: the padding of its buffer serves the recovery only.
             if (fetchedLengths[i] > 0)
@@ -383,6 +387,21 @@ namespace Etherna.SwarmSdk.Chunks
         }
 
         // Helpers.
+
+        /// <summary>
+        /// Store a fetched chunk in every shard it is repeated in, padding its data with zeros up to SpanDataSize
+        /// </summary>
+        private void StoreFetchedChunk(SwarmHash hash, SwarmChunk chunk)
+        {
+            var payload = chunk.GetFullPayload();
+            var spanData = new byte[SwarmCac.SpanDataSize];
+            payload.CopyTo(spanData);
+            foreach (var i in hashIndexesMap[hash])
+            {
+                shardsBuffer[i] = spanData;
+                fetchedLengths[i] = payload.Length;
+            }
+        }
 
         /// <summary>
         /// The not found of the shards asked to the store and not obtained
@@ -454,9 +473,11 @@ namespace Etherna.SwarmSdk.Chunks
             if (!forceFetchAllChunks && failedFetches > allowedErrors)
                 return false;
 
-            // Run chunks query.
+            // Run chunks query. A repeated chunk is asked once.
+            hashesToQuery = hashesToQuery.Distinct().ToArray();
             foreach (var hash in hashesToQuery)
-                requestedShards[hashIndexMap[hash]] = true;
+                foreach (var i in hashIndexesMap[hash])
+                    requestedShards[i] = true;
             using var timeoutCts = new CancellationTokenSource(customStrategyTimeout ?? DefaultTimeout);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
             var results = await chunkStore.GetAsync(
@@ -465,30 +486,22 @@ namespace Etherna.SwarmSdk.Chunks
                 canReturnAfterSucceeded: dataShardsAmount - succeededFetches,
                 cancellationToken: linkedCts.Token).ConfigureAwait(false);
 
-            // Verify results.
+            // Verify results. A chunk fills, or fails, every shard it is repeated in.
             foreach (var hash in hashesToQuery)
             {
                 if (!results.TryGetValue(hash, out var chunk))
                     continue;
 
-                var shardIndex = hashIndexMap[hash];
-                if (chunk is SwarmCac) //validate chunk is not null or SOC
+                var isCac = chunk is SwarmCac; //validate chunk is not null or SOC
+                if (isCac)
+                    StoreFetchedChunk(hash, chunk!);
+                foreach (var shardIndex in hashIndexesMap[hash].Where(i => fetchResults[i] == null))
                 {
-                    // Store found chunk. Pad data with zeros if it is smaller than SpanDataSize.
-                    var spanData = new byte[SwarmCac.SpanDataSize];
-                    chunk.GetFullPayload().CopyTo(spanData);
-                    shardsBuffer[shardIndex] = spanData;
-                    fetchedLengths[shardIndex] = chunk.GetFullPayload().Length;
-
-                    // Update results.
-                    fetchResults[shardIndex] = true;
-                    succeededFetches++;
-                }
-                else
-                {
-                    // Update results.
-                    fetchResults[shardIndex] = false;
-                    failedFetches++;
+                    fetchResults[shardIndex] = isCac;
+                    if (isCac)
+                        succeededFetches++;
+                    else
+                        failedFetches++;
                 }
             }
 

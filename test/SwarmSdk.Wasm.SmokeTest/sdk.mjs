@@ -36,11 +36,6 @@ const bee = sdk.bee(fake.url);
 const encoder = new TextEncoder();
 const hello = encoder.encode('Bzz over the world!');
 const data = new Uint8Array(3 * 1024 * 1024 + 17).map((_, i) => (i * 31) & 255);
-//data whose chunks don't repeat each other, for the round trips: the SDK can't read back yet a content that
-//repeats a chunk, so every 4096 bytes start with their own index
-const unique = new Uint8Array(3 * 1024 * 1024 + 17).map((_, i) => (i * 31) & 255);
-for (let i = 0; i < unique.length; i += 4096)
-    new DataView(unique.buffer).setUint32(i, i / 4096);
 const batchId = fakeBatch.batchID;
 const privateKey = '0x' + '11'.repeat(32);
 const owner = sdk.soc.ownerOf(privateKey);
@@ -55,14 +50,15 @@ try {
     assert.throws(() => sdk.content.countChunks(1, { redundancyLevel: 'extreme' }), RangeError);
 
     // Uploads read back through verified downloads.
-    const bytes = await bee.uploadBytes(unique, { redundancyLevel: 'medium', batchId });
-    assert.equal(bytes.reference, (await sdk.content.hashBytes(unique, { redundancyLevel: 'medium' })).reference);
-    assert.deepEqual(await bee.downloadBytes(bytes.reference, { redundancyLevel: 'medium' }), unique);
+    //the data chunks of the content repeat each other, and so do its full intermediate chunks
+    const bytes = await bee.uploadBytes(data, { redundancyLevel: 'medium', batchId });
+    assert.equal(bytes.reference, hashed.reference);
+    assert.deepEqual(await bee.downloadBytes(bytes.reference, { redundancyLevel: 'medium' }), data);
 
     //the root is missing: it comes from its replicas
     const root = fake.chunks.get(bytes.reference);
     fake.chunks.delete(bytes.reference);
-    assert.deepEqual(await bee.downloadBytes(bytes.reference, { redundancyLevel: 'medium' }), unique);
+    assert.deepEqual(await bee.downloadBytes(bytes.reference, { redundancyLevel: 'medium' }), data);
     fake.chunks.set(bytes.reference, root);
 
     //a node serving another chunk at an address is caught
@@ -87,7 +83,7 @@ try {
     assert.deepEqual(downloaded.data, hello);
 
     const index = encoder.encode('<h1>hi</h1>');
-    const bin = unique.subarray(0, 10000);
+    const bin = data.subarray(0, 10000);
     const files = [{ path: 'index.html', data: index }, { path: 'img/a.bin', data: bin }];
     const site = await bee.uploadDirectory(files, { batchId });
     assert.equal(site.reference, (await sdk.content.hashDirectory(files)).reference);
@@ -101,10 +97,10 @@ try {
     const stamper = sdk.createStamper({ batchId, depth: 20, privateKey });
     try {
         fake.requests.length = 0;
-        const compacted = await bee.uploadBytes(unique, { compactLevel: 8, stamper });
+        const compacted = await bee.uploadBytes(data, { compactLevel: 8, stamper });
         assert.match(compacted.reference, /^[0-9a-f]{128}$/);
         assert.ok(fake.requests.every(r => /^[0-9a-f]{226}$/.test(r.headers['swarm-postage-stamp'])));
-        assert.deepEqual(await bee.downloadBytes(compacted.reference), unique);
+        assert.deepEqual(await bee.downloadBytes(compacted.reference), data);
         assert.equal(stamper.requiredBatchDepth, compacted.requiredBatchDepth);
         await assert.rejects(bee.uploadBytes(hello, { batchId, stamper }), TypeError);
     } finally {
@@ -127,13 +123,13 @@ try {
     assert.deepEqual(await bee.downloadFeedContent(last), encoder.encode('second'));
 
     //a feed wrapping the root of a larger content reads the content from the root
-    const big = await bee.uploadBytes(unique, { batchId });
+    const big = await bee.uploadBytes(data, { batchId });
     const bigRoot = await bee.downloadChunk(big.reference);
     await bee.feeds.updateSequence(topic, bigRoot, privateKey, { batchId, dataIsChunk: true });
     const bigUpdate = await bee.feeds.findLastSequenceUpdate(owner, topic, { knownNearIndex: 1 });
     assert.equal(bigUpdate.index, 2n);
     assert.equal(bigUpdate.wrappedChunkAddress, big.reference);
-    assert.deepEqual(await bee.downloadFeedContent(bigUpdate), unique);
+    assert.deepEqual(await bee.downloadFeedContent(bigUpdate), data);
 
     const epochTopic = sdk.feeds.topic('smoke-epoch');
     await bee.feeds.updateEpoch(epochTopic, encoder.encode('then'), privateKey, { batchId, timestamp: 1700000000 });

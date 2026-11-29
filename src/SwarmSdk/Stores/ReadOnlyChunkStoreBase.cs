@@ -39,7 +39,8 @@ namespace Etherna.SwarmSdk.Stores
             //cancel all pendent load tasks when returning before all of them are completed
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-            var tasks = hashes.Select(async hash =>
+            //a hash asked more than once is fetched once, and counts once toward the thresholds
+            var tasks = hashes.Distinct().Select(async hash =>
             {
                 try { return await GetAsync(hash, cts.Token).ConfigureAwait(false); }
                 catch (KeyNotFoundException) { return null; }
