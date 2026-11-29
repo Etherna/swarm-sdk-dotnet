@@ -13,13 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.SwarmSdk.Extensions;
-using Org.BouncyCastle.Asn1.Sec;
-using Org.BouncyCastle.Asn1.X9;
-using Org.BouncyCastle.Crypto.Digests;
-using Org.BouncyCastle.Crypto.Parameters;
-using Org.BouncyCastle.Crypto.Signers;
-using Org.BouncyCastle.Math;
-using Org.BouncyCastle.Math.EC;
+using NBitcoin.Secp256k1;
 using System;
 using System.Globalization;
 using System.Text;
@@ -27,8 +21,8 @@ using System.Text;
 namespace Etherna.SwarmSdk.Hashing.Signer
 {
     /// <summary>
-    /// secp256k1 primitives over BouncyCastle, reproducing Ethereum's EIP-191 personal-message
-    /// signing/recovery and EIP-55 address checksum. Signing is deterministic (RFC 6979).
+    /// secp256k1 primitives over NBitcoin.Secp256k1, a managed port of libsecp256k1, reproducing Ethereum's EIP-191
+    /// personal-message signing/recovery and EIP-55 address checksum. Signing is deterministic (RFC 6979), with a low s.
     /// </summary>
     internal static class Secp256k1
     {
@@ -37,17 +31,20 @@ namespace Etherna.SwarmSdk.Hashing.Signer
         public const int PublicKeySize = 64;
         public const int SignatureSize = 65;
         private const int AddressSize = 20;
+        private const int CompactSignatureSize = 64;
         private const byte RecoveryIdOffset = 27;
         private const byte Eip191Version = 0x19;
+        private const int UncompressedPublicKeySize = 65;
 
         // Fields.
-        private static readonly X9ECParameters CurveParameters = SecNamedCurves.GetByName("secp256k1");
-        private static readonly ECDomainParameters Domain =
-            new(CurveParameters.Curve, CurveParameters.G, CurveParameters.N, CurveParameters.H);
-        private static readonly BigInteger Order = Domain.N;
-        private static readonly BigInteger HalfOrder = Domain.N.ShiftRight(1);
-        private static readonly BigInteger Prime = Domain.Curve.Field.Characteristic;
         private static readonly byte[] Eip191Prefix = BuildEip191Prefix();
+
+        /// <summary>
+        /// p - n, big-endian: the x of R is r + n for a recovery id of 2 or 3, and it must stay below the prime p of
+        /// the field
+        /// </summary>
+        private static readonly byte[] PrimeMinusOrder =
+            Convert.FromHexString("000000000000000000000000000000014551231950b75fc4402da1722fc9baee");
 
         // Methods.
         /// <summary>
@@ -55,11 +52,8 @@ namespace Etherna.SwarmSdk.Hashing.Signer
         /// </summary>
         public static byte[] GetPublicKey(ReadOnlySpan<byte> privateKey)
         {
-            if (privateKey.Length != PrivateKeySize)
-                throw new ArgumentOutOfRangeException(nameof(privateKey));
-
-            var d = new BigInteger(1, privateKey.ToArray());
-            return Domain.G.Multiply(d).Normalize().GetEncoded(false)[1..];
+            using var key = BuildPrivateKey(privateKey);
+            return EncodePublicKey(key.CreatePubKey());
         }
 
         /// <summary>
@@ -75,24 +69,30 @@ namespace Etherna.SwarmSdk.Hashing.Signer
 
         /// <summary>
         /// Recover the 64-byte public key from a 65-byte r||s||v signature over an EIP-191
-        /// prefixed digest.
+        /// prefixed digest. A signature with a high s recovers as the one with the low s.
         /// </summary>
+        /// <exception cref="ArgumentException">The signature recovers no public key: its recovery id is not in
+        /// 27..30, its r or s is not in [1, n - 1], or no point of the curve has the x it implies</exception>
         public static byte[] RecoverPublicKey(ReadOnlySpan<byte> digest, ReadOnlySpan<byte> signature, Hasher? hasher = null)
         {
             if (signature.Length != SignatureSize)
                 throw new ArgumentOutOfRangeException(nameof(signature));
 
-            var r = new BigInteger(1, signature[..32].ToArray());
-            var s = new BigInteger(1, signature.Slice(32, 32).ToArray());
             var recoveryId = signature[64] - RecoveryIdOffset;
             if (recoveryId is < 0 or > 3)
                 throw new ArgumentException("Invalid signature recovery id", nameof(signature));
 
-            var hash = HashEthereumMessage(digest, hasher);
-            var point = RecoverPoint(recoveryId, r, s, hash)
-                ?? throw new ArgumentException("Cannot recover public key from signature", nameof(signature));
+            //NBitcoin.Secp256k1 doesn't check it, and recovers there a key that signed nothing
+            if (recoveryId >= 2 && signature[..32].SequenceCompareTo(PrimeMinusOrder) >= 0)
+                throw new ArgumentException("Cannot recover public key from signature", nameof(signature));
 
-            return point.GetEncoded(false)[1..];
+            var hash = HashEthereumMessage(digest, hasher);
+            if (!SecpRecoverableECDSASignature.TryCreateFromCompact(
+                    signature[..CompactSignatureSize], recoveryId, out var recoverableSignature) ||
+                !ECPubKey.TryRecover(Context.Instance, recoverableSignature, hash, out var publicKey))
+                throw new ArgumentException("Cannot recover public key from signature", nameof(signature));
+
+            return EncodePublicKey(publicKey);
         }
 
         /// <summary>
@@ -100,27 +100,15 @@ namespace Etherna.SwarmSdk.Hashing.Signer
         /// </summary>
         public static byte[] Sign(ReadOnlySpan<byte> digest, ReadOnlySpan<byte> privateKey, Hasher? hasher = null)
         {
-            if (privateKey.Length != PrivateKeySize)
-                throw new ArgumentOutOfRangeException(nameof(privateKey));
-
-            var d = new BigInteger(1, privateKey.ToArray());
+            using var key = BuildPrivateKey(privateKey);
             var hash = HashEthereumMessage(digest, hasher);
 
-            var signer = new ECDsaSigner(new HMacDsaKCalculator(new Sha256Digest()));
-            signer.Init(true, new ECPrivateKeyParameters(d, Domain));
-            var components = signer.GenerateSignature(hash);
-            var r = components[0];
-            var s = components[1];
-
-            // Canonicalize to low-s.
-            if (s.CompareTo(HalfOrder) > 0)
-                s = Order.Subtract(s);
-
-            var recoveryId = CalculateRecoveryId(r, s, hash, d);
+            //the nonce is the one of RFC 6979, and the signature comes with a low s and the recovery id of the one
+            if (!key.TrySignRecoverable(hash, out var recoverableSignature) || recoverableSignature is null)
+                throw new InvalidOperationException("Cannot sign the digest");
 
             var signature = new byte[SignatureSize];
-            WriteBigEndianFixed(r, signature.AsSpan(0, 32));
-            WriteBigEndianFixed(s, signature.AsSpan(32, 32));
+            recoverableSignature.WriteToSpanCompact(signature.AsSpan(0, CompactSignatureSize), out var recoveryId);
             signature[64] = (byte)(recoveryId + RecoveryIdOffset);
             return signature;
         }
@@ -159,25 +147,21 @@ namespace Etherna.SwarmSdk.Hashing.Signer
             return prefix;
         }
 
-        private static int CalculateRecoveryId(BigInteger r, BigInteger s, byte[] hash, BigInteger d)
+        /// <exception cref="ArgumentOutOfRangeException">The key is not 32 bytes, or not in [1, n - 1]</exception>
+        private static ECPrivKey BuildPrivateKey(ReadOnlySpan<byte> privateKey)
         {
-            var expected = Domain.G.Multiply(d).Normalize().GetEncoded(true);
-            for (var recoveryId = 0; recoveryId < 4; recoveryId++)
-            {
-                var point = RecoverPoint(recoveryId, r, s, hash);
-                if (point is not null && point.GetEncoded(true).AsSpan().SequenceEqual(expected))
-                    return recoveryId;
-            }
-
-            throw new InvalidOperationException("Cannot compute a recovery id for the signature");
+            if (privateKey.Length != PrivateKeySize)
+                throw new ArgumentOutOfRangeException(nameof(privateKey));
+            if (!Context.Instance.TryCreateECPrivKey(privateKey, out var key))
+                throw new ArgumentOutOfRangeException(nameof(privateKey), "The private key is not in [1, n - 1]");
+            return key;
         }
 
-        private static ECPoint DecompressPoint(BigInteger x, bool yBit)
+        private static byte[] EncodePublicKey(ECPubKey publicKey)
         {
-            var encoded = new byte[33];
-            encoded[0] = (byte)(yBit ? 0x03 : 0x02);
-            WriteBigEndianFixed(x, encoded.AsSpan(1, 32));
-            return Domain.Curve.DecodePoint(encoded);
+            Span<byte> encoded = stackalloc byte[UncompressedPublicKeySize];
+            publicKey.WriteToSpan(false, encoded, out _);
+            return encoded[1..].ToArray();
         }
 
         private static byte[] HashEthereumMessage(ReadOnlySpan<byte> message, Hasher? hasher)
@@ -191,42 +175,6 @@ namespace Etherna.SwarmSdk.Hashing.Signer
             message.CopyTo(buffer.AsSpan(prefixLength));
 
             return (hasher ?? new Hasher()).ComputeHash(buffer);
-        }
-
-        private static ECPoint? RecoverPoint(int recoveryId, BigInteger r, BigInteger s, byte[] messageHash)
-        {
-            // x = r + (recoveryId / 2) * n
-            var i = BigInteger.ValueOf(recoveryId / 2);
-            var x = r.Add(i.Multiply(Order));
-            if (x.CompareTo(Prime) >= 0)
-                return null;
-
-            var rPoint = DecompressPoint(x, (recoveryId & 1) == 1);
-
-            // DecodePoint validates the point lies on secp256k1, whose cofactor is 1: every
-            // on-curve point therefore has order n, so the usual n*R == O check is always true
-            // and is skipped here (it would cost a full scalar multiplication per candidate):
-            //
-            //     if (!rPoint.Multiply(Order).IsInfinity)
-            //         return null;
-
-            var e = new BigInteger(1, messageHash);
-            var eInv = BigInteger.Zero.Subtract(e).Mod(Order);
-            var rInv = r.ModInverse(Order);
-            var srInv = rInv.Multiply(s).Mod(Order);
-            var eInvrInv = rInv.Multiply(eInv).Mod(Order);
-
-            return ECAlgorithms.SumOfTwoMultiplies(Domain.G, eInvrInv, rPoint, srInv).Normalize();
-        }
-
-        private static void WriteBigEndianFixed(BigInteger value, Span<byte> destination)
-        {
-            var bytes = value.ToByteArrayUnsigned();
-            if (bytes.Length > destination.Length)
-                throw new InvalidOperationException("Value does not fit in destination");
-
-            destination.Clear();
-            bytes.CopyTo(destination[^bytes.Length..]);
         }
     }
 }

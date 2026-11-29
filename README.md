@@ -35,7 +35,7 @@ data from Swarm, compute Swarm addresses, work with feeds and postage stamps, an
   chunk tree, optionally encrypts, and computes the resulting Swarm reference locally.
 - **Chunk compaction** — optimistically search for the chunk key that lands in the postage bucket with the
   fewest collisions (`compactLevel`), packing data into fewer buckets for better postage-stamp utilization.
-- **BMT hashing & signing** — in-house Binary Merkle Tree hashing and ECDSA signing primitives (BouncyCastle).
+- **BMT hashing & signing** — in-house Binary Merkle Tree hashing (BouncyCastle Keccak) and secp256k1 ECDSA signing (NBitcoin.Secp256k1).
 - **Chunk types** — Content Addressed Chunks (CAC) and Single Owner Chunks (SOC), with BMT address
   computation and SOC signing as intrinsic model behavior.
 - **Redundancy** — Reed–Solomon erasure coding and chunk replication, with a `ReplicaResolverChunkStore`

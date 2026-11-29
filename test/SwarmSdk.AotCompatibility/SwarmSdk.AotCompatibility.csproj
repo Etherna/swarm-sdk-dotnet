@@ -8,7 +8,7 @@
     a realistic, honest report of every trim/AOT warning across the libraries' surface.
 
     SwarmSdk and SwarmSdk.Client are added as TrimmerRootAssembly so ILC analyzes every operation
-    (not just what Main happens to reach). BouncyCastle/ReedSolomon are left to normal trimming, so
+    (not just what Main happens to reach). BouncyCastle/NBitcoin.Secp256k1/ReedSolomon are left to normal trimming, so
     only the code paths actually used are analyzed.
 
     Any IL2026/IL3050/etc. warning fails the publish (warnings-as-errors).
