@@ -18,6 +18,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Wasm;
 using System.Runtime.Intrinsics.X86;
 
 namespace Etherna.SwarmSdk.Chunks
@@ -25,9 +26,9 @@ namespace Etherna.SwarmSdk.Chunks
     /// <summary>
     /// The coding loop of the Reed-Solomon encoder and decoder, multiplying in GF(2^8) many bytes at a time. Each byte is
     /// split in its two nibbles, and a coefficient multiplies them through two 16-entry tables with a byte shuffle: 32
-    /// bytes per instruction with AVX2, 16 with SSSE3. Without them, one byte at a time through the multiplication table
-    /// of the field. The products are the ones of <see cref="Galois.MultiplicationTable"/>, so the encoder gives the
-    /// same shards whatever loop it codes with
+    /// bytes per instruction with AVX2, 16 with SSSE3 or with WebAssembly SIMD. Without them, one byte at a time through
+    /// the multiplication table of the field. The products are the ones of <see cref="Galois.MultiplicationTable"/>, so
+    /// the encoder gives the same shards whatever loop it codes with
     /// </summary>
     internal sealed class SimdCodingLoop : CodingLoopBase
     {
@@ -36,7 +37,8 @@ namespace Etherna.SwarmSdk.Chunks
         {
             Scalar,
             Ssse3,
-            Avx2
+            Avx2,
+            PackedSimd
         }
 
         // Static fields.
@@ -51,7 +53,8 @@ namespace Etherna.SwarmSdk.Chunks
         public SimdCodingLoop(InstructionSet instructionSet)
         {
             if (instructionSet == InstructionSet.Avx2 && !Avx2.IsSupported ||
-                instructionSet == InstructionSet.Ssse3 && !Ssse3.IsSupported)
+                instructionSet == InstructionSet.Ssse3 && !Ssse3.IsSupported ||
+                instructionSet == InstructionSet.PackedSimd && !PackedSimd.IsSupported)
                 throw new PlatformNotSupportedException($"{instructionSet} is not supported");
             this.instructionSet = instructionSet;
         }
@@ -63,6 +66,7 @@ namespace Etherna.SwarmSdk.Chunks
         public static SimdCodingLoop Best { get; } = new(
             Avx2.IsSupported ? InstructionSet.Avx2 :
             Ssse3.IsSupported ? InstructionSet.Ssse3 :
+            PackedSimd.IsSupported ? InstructionSet.PackedSimd :
             InstructionSet.Scalar);
 
         // Methods.
@@ -132,7 +136,7 @@ namespace Etherna.SwarmSdk.Chunks
                 }
             }
 
-            if (instructionSet != InstructionSet.Scalar)
+            if (instructionSet is InstructionSet.Avx2 or InstructionSet.Ssse3)
             {
                 var lowProducts = lowNibbleProducts[coefficient];
                 var highProducts = highNibbleProducts[coefficient];
@@ -143,6 +147,25 @@ namespace Etherna.SwarmSdk.Chunks
                     var product =
                         Ssse3.Shuffle(lowProducts, bytes & nibbleMask) ^
                         Ssse3.Shuffle(highProducts, Vector128.ShiftRightLogical(bytes.AsUInt16(), 4).AsByte() & nibbleMask);
+                    if (add)
+                        product ^= Vector128.LoadUnsafe(ref outputRef, i);
+                    product.StoreUnsafe(ref outputRef, i);
+                }
+            }
+
+            //the swizzle gives 0 for an index of 16 and above, as the SSSE3 shuffle for an index with its high bit set:
+            //the nibbles are below 16 anyway
+            if (instructionSet == InstructionSet.PackedSimd)
+            {
+                var lowProducts = lowNibbleProducts[coefficient];
+                var highProducts = highNibbleProducts[coefficient];
+                var nibbleMask = Vector128.Create((byte)0x0F);
+                for (; i + 16 <= length; i += 16)
+                {
+                    var bytes = Vector128.LoadUnsafe(ref inputRef, i);
+                    var product =
+                        PackedSimd.Swizzle(lowProducts, bytes & nibbleMask) ^
+                        PackedSimd.Swizzle(highProducts, Vector128.ShiftRightLogical(bytes.AsUInt16(), 4).AsByte() & nibbleMask);
                     if (add)
                         product ^= Vector128.LoadUnsafe(ref outputRef, i);
                     product.StoreUnsafe(ref outputRef, i);

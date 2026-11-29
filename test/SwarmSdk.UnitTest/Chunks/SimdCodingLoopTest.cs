@@ -15,6 +15,7 @@
 using ReedSolomon.NET.Loops;
 using System;
 using System.Linq;
+using System.Runtime.Intrinsics.Wasm;
 using System.Runtime.Intrinsics.X86;
 using Xunit;
 
@@ -49,7 +50,8 @@ namespace Etherna.SwarmSdk.Chunks
             var instructionSet = (SimdCodingLoop.InstructionSet)instructionSetValue;
             //a set not supported here is skipped: its coverage comes from the machines that have it
             if (instructionSet == SimdCodingLoop.InstructionSet.Avx2 && !Avx2.IsSupported ||
-                instructionSet == SimdCodingLoop.InstructionSet.Ssse3 && !Ssse3.IsSupported)
+                instructionSet == SimdCodingLoop.InstructionSet.Ssse3 && !Ssse3.IsSupported ||
+                instructionSet == SimdCodingLoop.InstructionSet.PackedSimd && !PackedSimd.IsSupported)
                 return;
             const int inputCount = 16;
             const int outputCount = 16;
@@ -93,6 +95,19 @@ namespace Etherna.SwarmSdk.Chunks
             // Run.
             Assert.Throws<PlatformNotSupportedException>(
                 () => new SimdCodingLoop(SimdCodingLoop.InstructionSet.Avx2));
+        }
+
+        [Fact]
+        public void ConstructorRejectsWebAssemblySimdOutOfWebAssembly()
+        {
+            // Setup.
+            //on WebAssembly there is nothing to reject: the smoke test of the host codes with it
+            if (PackedSimd.IsSupported)
+                return;
+
+            // Run.
+            Assert.Throws<PlatformNotSupportedException>(
+                () => new SimdCodingLoop(SimdCodingLoop.InstructionSet.PackedSimd));
         }
 
         [Fact]
