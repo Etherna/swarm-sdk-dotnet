@@ -38,11 +38,10 @@ constructors, which is `RequiresDynamicCode` and **throws at runtime under Nativ
 (`TypeInitializationException`). The package also ships no `net8.0+` build and is not marked
 trimmable.
 
-The SDK already follows this: BouncyCastle is used in exactly two files —
-`src/SwarmSdk/Hashing/Hasher.cs` (`new KeccakDigest(256)`) and
-`src/SwarmSdk/Hashing/Signer/Secp256k1.cs` (`new ECDsaSigner(...)`, `new Sha256Digest()`,
-`SecNamedCurves.GetByName("secp256k1")`, `BigInteger`, `ECAlgorithms`, …), all direct
-instantiation. **When adding cryptography, instantiate the BouncyCastle primitive directly; never
+The SDK already follows this: BouncyCastle is used in exactly one file,
+`src/SwarmSdk/Hashing/Hasher.cs` (`new KeccakDigest(256)`), by direct instantiation. secp256k1 runs on
+`NBitcoin.Secp256k1` (`src/SwarmSdk/Hashing/Signer/Secp256k1.cs`), a managed port of libsecp256k1 with
+no reflection. **When adding cryptography, instantiate the BouncyCastle primitive directly; never
 route through a `*Utilities` factory or any API that ends up in `Enum.GetValues`.**
 
 ## Constraint 2 — System.Text.Json must use source generation

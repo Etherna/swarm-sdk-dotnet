@@ -24,8 +24,8 @@ namespace Etherna.SwarmSdk.AotCompatibility
     // Native AOT compatibility probe for SwarmSdk and SwarmSdk.Client. The actual compatibility gate
     // is the ILC publish (see the .csproj and CI): publishing this app fails on any trim/AOT warning.
     // This entry point additionally proves, at runtime, that the two most AOT-sensitive paths work
-    // once compiled ahead-of-time: BouncyCastle crypto reached through concrete primitives (Keccak +
-    // secp256k1) and System.Text.Json deserialization resolved via the source-generated client contexts.
+    // once compiled ahead-of-time: the crypto (Keccak through a concrete BouncyCastle primitive,
+    // secp256k1 through NBitcoin.Secp256k1) and System.Text.Json deserialization resolved via the source-generated client contexts.
     internal static class Program
     {
         // Methods.

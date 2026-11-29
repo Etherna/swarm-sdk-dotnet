@@ -126,6 +126,21 @@ namespace Etherna.SwarmSdk.Models
         }
 
         [Fact]
+        public void BuildFromBytesRejectsASignatureWithTheROfTheCurveOrder()
+        {
+            var bmt = new SwarmChunkBmt();
+            var soc = BuildSignedSoc(bmt);
+            var data = soc.GetFullPayloadToByteArray();
+            Convert.FromHexString("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")
+                .CopyTo(data, SwarmSocIdentifier.IdentifierSize);
+
+            var thrown = Assert.Throws<SwarmChunkVerificationException>(
+                () => SwarmSoc.BuildFromBytes(soc.Hash, data, bmt));
+
+            Assert.Equal(soc.Hash, thrown.Hash);
+        }
+
+        [Fact]
         public void BuildFromBytesRejectsShortData()
         {
             var data = new byte[SwarmSoc.MinSocSize - 1];
