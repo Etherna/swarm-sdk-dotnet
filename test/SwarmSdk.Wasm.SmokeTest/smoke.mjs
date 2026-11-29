@@ -55,6 +55,8 @@ const data = new Uint8Array(3 * 1024 * 1024 + 17).map((_, i) => (i * 31) & 255);
 for (const [redundancyLevel, reference] of [
     [0, '8a0bb5d37242baeb262cac30da506c07008a50deb1e48f2cc02770eedfec736e'],
     [1, '45060bc4d35fc45b1f421f05b2415beefadbccbf31121129bd23b868ace99d2f'],
+    [2, '6e8c42f9d1ba327a7ff8108cf4002441de17036d2a1fae774dd881bad820d865'],
+    [3, 'c27ef03a775e488d85a6837b0daf6e1930583c83f9c82e52a6b70a5f1cdfe2bc'],
     [4, 'f81b3da2e416485dbf53b09d6ee277b76f8b6153f71ba06e666dda3592dc2a1b']])
 {
     const chunks = [];
