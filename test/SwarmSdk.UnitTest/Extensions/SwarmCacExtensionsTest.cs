@@ -159,15 +159,61 @@ namespace Etherna.SwarmSdk.Extensions
             Assert.Contains("exceeds the content a chunk trie can hold", thrown.Message, StringComparison.Ordinal);
         }
 
+        /// <summary>
+        /// A data chunk padded with zeros, up to a full chunk, hashes to the address of the chunk unpadded
+        /// </summary>
+        [Fact]
+        public void DecodeCutsTheZeroPaddingOfADataChunk()
+        {
+            // Setup.
+            var data = new byte[SwarmCac.DataSize];
+            new Random(0).NextBytes(data.AsSpan(0, 17));
+            var span = SwarmCac.LengthToSpan(17);
+            var (chunk, reference) = BuildChunk(span, data, false);
+            var (unpaddedChunk, _) = BuildChunk(span, data[..17], false);
+
+            // Run.
+            var decoded = (SwarmDecodedDataCac)chunk.Decode(reference, new Hasher());
+
+            // Assert.
+            Assert.Equal(unpaddedChunk.Hash, chunk.Hash);
+            Assert.Equal(17UL, decoded.SpanLength);
+            Assert.Equal(data[..17], decoded.Data.ToArray());
+        }
+
+        /// <summary>
+        /// An intermediate chunk padded with zeros, up to a full chunk: a parity coding a level that repeats its chunks
+        /// can be it
+        /// </summary>
+        [Fact]
+        public void DecodeCutsTheZeroPaddingOfAnIntermediateChunk()
+        {
+            // Setup.
+            //a span of two data chunks over their two references, then zeros
+            var spanData = new byte[SwarmCac.SpanDataSize];
+            BinaryPrimitives.WriteUInt64LittleEndian(spanData, SwarmCac.DataSize + 1);
+            new Random(0).NextBytes(spanData.AsSpan(SwarmCac.SpanSize, 2 * SwarmReference.PlainSize));
+            var chunk = new SwarmCac(new SwarmChunkBmt().Hash(spanData), spanData);
+
+            // Run.
+            var decoded = (SwarmDecodedIntermediateCac)chunk.Decode(new SwarmReference(chunk.Hash, null), new Hasher());
+
+            // Assert.
+            Assert.Equal(
+                [new SwarmReference(spanData.AsMemory(8, 32)), new SwarmReference(spanData.AsMemory(40, 32))],
+                decoded.ChildReferences.Select(r => r.Reference));
+        }
+
         [Theory]
         [InlineData(100, 20)]
         [InlineData(20, 100)]
         public void DecodeRejectsADataChunkNotHoldingTheDataOfItsSpan(int spanLength, int dataLength)
         {
             // Setup.
+            //bytes past the span that are not a padding of zeros
             var span = new byte[SwarmCac.SpanSize];
             BinaryPrimitives.WriteUInt64LittleEndian(span, (ulong)spanLength);
-            var (chunk, reference) = BuildChunk(span, new byte[dataLength], false);
+            var (chunk, reference) = BuildChunk(span, Enumerable.Repeat((byte)1, dataLength).ToArray(), false);
 
             // Run.
             var thrown = Assert.Throws<SwarmChunkFormatException>(() => chunk.Decode(reference, new Hasher()));
@@ -202,10 +248,11 @@ namespace Etherna.SwarmSdk.Extensions
         public void DecodeRejectsAnIntermediateChunkNotHoldingTheReferencesOfItsSpan()
         {
             // Setup.
-            //a span of two data chunks over a payload of three references
+            //a span of two data chunks over a payload of three references, the third one not a padding of zeros
             var bmt = new SwarmChunkBmt();
             var spanData = new byte[SwarmCac.SpanSize + 3 * SwarmReference.PlainSize];
             BinaryPrimitives.WriteUInt64LittleEndian(spanData, SwarmCac.DataSize + 1);
+            spanData[^1] = 1;
             var chunk = new SwarmCac(bmt.Hash(spanData), spanData);
 
             // Run.

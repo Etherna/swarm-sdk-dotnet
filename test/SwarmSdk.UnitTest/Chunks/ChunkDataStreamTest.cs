@@ -323,6 +323,15 @@ namespace Etherna.SwarmSdk.Chunks
             return contents;
         }
 
+        public static TheoryData<RedundancyLevel, bool> RedundancyLevelsAndEncryption()
+        {
+            var data = new TheoryData<RedundancyLevel, bool>();
+            foreach (var level in Enum.GetValues<RedundancyLevel>())
+                foreach (var encrypted in new[] { false, true })
+                    data.Add(level, encrypted);
+            return data;
+        }
+
         // Tests.
         [Theory, ClassData(typeof(JoinChunkDataClassData))]
         public async Task JoinChunkData(JoinChunkDataTestElement test)
@@ -432,6 +441,40 @@ namespace Etherna.SwarmSdk.Chunks
                 Assert.Equal(data[offset..(offset + bytes.Length)], bytes);
             Assert.Equal(3, rangesRead.Count);
             Assert.All(rangesRead, r => Assert.True(r.Bytes.Length > 0));
+        }
+
+        /// <summary>
+        /// A content of zeros repeats its data chunks, and its full intermediate chunks too: it reads back whole, and
+        /// from an offset inside a repeated chunk. With redundancy, a parity coding a level that repeats a chunk can be
+        /// one of its chunks padded with zeros, at the same address: the store keeps the last one written
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(RedundancyLevelsAndEncryption))]
+        public async Task ReadGivesBackAContentThatRepeatsItsChunks(RedundancyLevel level, bool encrypted)
+        {
+            // Setup.
+            var data = new byte[SwarmCac.DataSize * 300 + 17];
+            var chunkStore = new OverwritingChunkStore();
+            SwarmReference rootReference;
+            using (var pipeline = HasherPipelineBuilder.BuildNewHasherPipeline(
+                       chunkStore, new FakePostageStamper(), level, encrypted, 0, null))
+            {
+                await using var dataStream = new MemoryStream(data);
+                rootReference = await pipeline.HashDataAsync(dataStream);
+            }
+            var strategy = level == RedundancyLevel.None ? RedundancyStrategy.None : RedundancyStrategy.Data;
+
+            // Run.
+            await using var chunkDataStream = await ChunkDataStream.BuildNewAsync(
+                rootReference, chunkStore, level, strategy, true);
+            var readData = await chunkDataStream.ToByteArrayAsync();
+            chunkDataStream.Seek(SwarmCac.DataSize * 200 + 5, SeekOrigin.Begin);
+            var rangeRead = new byte[SwarmCac.DataSize];
+            await chunkDataStream.ReadExactlyAsync(rangeRead);
+
+            // Assert.
+            Assert.Equal(data, readData);
+            Assert.Equal(new byte[SwarmCac.DataSize], rangeRead);
         }
 
         /// <summary>

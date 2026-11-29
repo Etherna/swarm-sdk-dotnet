@@ -1287,6 +1287,50 @@ namespace Etherna.SwarmSdk.Chunks
         }
 
         /// <summary>
+        /// A content of zeros repeats its data chunks, and its full intermediate chunks too: every chunk is found, once
+        /// per reference as for any content
+        /// </summary>
+        [Theory]
+        [InlineData(RedundancyLevel.None)]
+        [InlineData(RedundancyLevel.Medium)]
+        [InlineData(RedundancyLevel.Paranoid)]
+        public async Task TraverseFindsEveryChunkOfAContentThatRepeatsItsChunks(RedundancyLevel level)
+        {
+            // Setup.
+            var data = new byte[SwarmCac.DataSize * 300 + 17];
+            var chunkStore = new MemoryChunkStore();
+            SwarmReference rootReference;
+            using (var pipeline = HasherPipelineBuilder.BuildNewHasherPipeline(
+                       chunkStore, new FakePostageStamper(), level, false, 0, null))
+            {
+                await using var dataStream = new MemoryStream(data);
+                rootReference = await pipeline.HashDataAsync(dataStream);
+            }
+            HashSet<SwarmHash> foundHashes = [];
+            List<SwarmReference> notFoundReferences = [];
+
+            // Run.
+            await new ChunkTraverser(chunkStore).TraverseAsync(
+                rootReference,
+                (chunk, shardReference) =>
+                {
+                    foundHashes.Add(chunk.Hash);
+                    return Task.CompletedTask;
+                },
+                null,
+                r => { notFoundReferences.Add(r.Reference); return Task.CompletedTask; },
+                level,
+                level == RedundancyLevel.None ? RedundancyStrategy.None : RedundancyStrategy.Data,
+                false,
+                includeParities: true);
+
+            // Assert.
+            var writtenCacHashes = chunkStore.AllChunks.Values.OfType<SwarmCac>().Select(c => c.Hash);
+            Assert.True(foundHashes.SetEquals(writtenCacHashes), "the chunks found are not the content addressed chunks written");
+            Assert.Empty(notFoundReferences);
+        }
+
+        /// <summary>
         /// A parity chunk is reported as found with its shard reference, and never decoded as a content chunk
         /// </summary>
         [Theory]

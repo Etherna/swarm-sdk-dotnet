@@ -322,8 +322,9 @@ namespace Etherna.SwarmSdk.Chunks
                     // If is the last chunk on the level, evaluate to cache the chunk and its right brothers.
                     if (isLastChunkInLevel)
                     {
+                        //a content that repeats a chunk can have cached it already, among the right brothers skipped above
                         if (endDataReferencesToSkip > 0)
-                            newLevelsCache[levelIndex].Add(decodedChunk.Reference, decodedChunk);
+                            newLevelsCache[levelIndex][decodedChunk.Reference] = decodedChunk;
 
                         referencesToCache = RedundancyStrategy == RedundancyStrategy.None ? [] :
                             childReferences
@@ -332,9 +333,10 @@ namespace Etherna.SwarmSdk.Chunks
                                 .TakeLast(endDataReferencesToSkip);
                     }
                     
-                    // If cache contains all required references, continue.
+                    // If cache contains all required references, and the ones to cache, continue. A content that repeats a
+                    // chunk can have cached the required references as children of another parent, without these brothers.
                     if (levelsCache.Count > levelIndex + 1 &&
-                        requiredChildReferences.All(r => levelsCache[levelIndex + 1].ContainsKey(r)))
+                        requiredChildReferences.Concat(referencesToCache).All(r => levelsCache[levelIndex + 1].ContainsKey(r)))
                         continue;
                     
                     // Run fetch and recover with parity asynchronously.
@@ -382,13 +384,15 @@ namespace Etherna.SwarmSdk.Chunks
                     return;
                 }
 
-                // Get and decode CACs from parity decoders.
-                foreach (var decodedChunk in parityDecoders.SelectMany(
-                             decoder => decoder.ShardReferences
+                // Get and decode CACs from parity decoders. A chunk the level repeats is decoded once.
+                foreach (var decodedChunk in parityDecoders
+                             .SelectMany(decoder => decoder.ShardReferences
                                  .TakeWhile(s => !s.IsParity)
-                                 .Select(s => (s.Reference, Chunk: decoder.TryGetChunk(s.Reference.Hash)))
-                                 .Where(p => p.Chunk != null)
-                                 .Select(p => p.Chunk!.Decode(p.Reference, hasher))))
+                                 .Select(s => (Decoder: decoder, s.Reference)))
+                             .DistinctBy(p => p.Reference)
+                             .Select(p => (p.Reference, Chunk: p.Decoder.TryGetChunk(p.Reference.Hash)))
+                             .Where(p => p.Chunk != null)
+                             .Select(p => p.Chunk!.Decode(p.Reference, hasher)))
                 {
                     if (impliedSpanLengths.TryGetValue(decodedChunk.Reference, out var impliedSpanLength) &&
                         decodedChunk.SpanLength != impliedSpanLength)

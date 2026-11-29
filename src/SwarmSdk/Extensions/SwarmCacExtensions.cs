@@ -67,7 +67,9 @@ namespace Etherna.SwarmSdk.Extensions
                 SwarmCac.CalculatePlainDataLength(dataShards, parities, reference.IsEncrypted);
 
             // Read the data, as long as the span implies. An encrypted chunk is always a full one, padded: the
-            // padding is cut off after the decryption.
+            // padding is cut off after the decryption. A plain chunk can come padded with zeros too, and hash to the
+            // same address: a parity coding a level that repeats a chunk can be the chunk padded, and a node can serve
+            // either. Its padding is cut off, as bee does.
             ReadOnlyMemory<byte> plainData;
             if (reference.IsEncrypted)
             {
@@ -81,13 +83,14 @@ namespace Etherna.SwarmSdk.Extensions
             }
             else
             {
-                if (chunk.Data.Length != dataLength)
+                if (chunk.Data.Length < dataLength ||
+                    chunk.Data.Span[dataLength..].ContainsAnyExcept((byte)0))
                     throw new SwarmChunkFormatException(
                         reference.Hash,
                         isDataChunk ?
                             $"Chunk {reference.Hash} data of {chunk.Data.Length} bytes is not as long as its span of {spanLength} bytes declares" :
                             $"Chunk {reference.Hash} data of {chunk.Data.Length} bytes doesn't hold the {dataShards} data and {parities} parity references its span of {spanLength} bytes implies");
-                plainData = chunk.Data;
+                plainData = chunk.Data[..dataLength];
             }
 
             if (isDataChunk)
