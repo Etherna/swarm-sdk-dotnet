@@ -401,5 +401,109 @@ namespace Etherna.SwarmSdk.Chunks
             Assert.Contains(references[1].Reference.Hash.ToString(), thrown.Message, StringComparison.Ordinal);
             Assert.Contains(references[2].Reference.Hash.ToString(), thrown.Message, StringComparison.Ordinal);
         }
+
+        /// <summary>
+        /// The data shards repeat a chunk: it fills two shards, and with one parity the data shards are enough. The
+        /// fetch returns without waiting for the other chunks, which pend until they are cancelled
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksStopsWhenARepeatedChunkFillsEnoughShards()
+        {
+            // Setup.
+            var (repeatedData, otherData, parities) = BuildChunksOfAGroupThatRepeatsAChunk();
+            var innerChunkStore = new MemoryChunkStore();
+            await innerChunkStore.AddAsync(repeatedData);
+            await innerChunkStore.AddAsync(parities[0]);
+            var chunkStore = new PendingReadChunkStore(
+                innerChunkStore, (hash, _) => hash != repeatedData.Hash && hash != parities[0].Hash);
+            var decoder = new ChunkParityDecoder(
+                BuildShardReferences(repeatedData, otherData, parities), chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(
+                RedundancyStrategy.Race, false, customStrategyTimeout: TimeSpan.FromMinutes(5));
+
+            // Assert.
+            Assert.True(result);
+            Assert.True(decoder.HasChunk(repeatedData.Hash));
+            Assert.True(decoder.HasChunk(parities[0].Hash));
+        }
+
+        /// <summary>
+        /// The repeated chunk is missing: with two parities missing too, four shards failed, one more than the three
+        /// parities the Race strategy tolerates. The fetch gives up without waiting for the other chunks, which pend
+        /// until they are cancelled
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksGivesUpWhenARepeatedChunkFailsTooManyShards()
+        {
+            // Setup.
+            var (repeatedData, otherData, parities) = BuildChunksOfAGroupThatRepeatsAChunk();
+            var chunkStore = new PendingReadChunkStore(
+                new MemoryChunkStore(), (hash, _) => hash == otherData.Hash || hash == parities[2].Hash);
+            var decoder = new ChunkParityDecoder(
+                BuildShardReferences(repeatedData, otherData, parities), chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(
+                RedundancyStrategy.Race, false, customStrategyTimeout: TimeSpan.FromMinutes(5));
+
+            // Assert.
+            Assert.False(result);
+        }
+
+        /// <summary>
+        /// The Data strategy fails on the third data chunk, and the Race strategy falls back with that failure, without
+        /// asking the chunk again: three parities failing make four, one more than the parities it tolerates. It gives up
+        /// without waiting for the first two data chunks, which pend until they are cancelled
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksFallsBackWithTheFailuresOfTheStrategyBefore()
+        {
+            // Setup.
+            var missingDataHash = references[2].Reference.Hash;
+            var missingDataReads = 0;
+            var chunkStore = new PendingReadChunkStore(
+                new MemoryChunkStore(),
+                (hash, _) =>
+                {
+                    if (hash == missingDataHash)
+                        Interlocked.Increment(ref missingDataReads);
+                    return hash == references[0].Reference.Hash || hash == references[1].Reference.Hash;
+                });
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(
+                RedundancyStrategy.Data, true, customStrategyTimeout: TimeSpan.FromMinutes(5));
+
+            // Assert.
+            Assert.False(result);
+            Assert.Equal(1, missingDataReads);
+        }
+
+        // Helpers.
+        private static (SwarmCac RepeatedData, SwarmCac OtherData, SwarmCac[] Parities)
+            BuildChunksOfAGroupThatRepeatsAChunk()
+        {
+            var bmt = new SwarmChunkBmt();
+            SwarmCac BuildChunk(byte value)
+            {
+                var spanData = SwarmCac.BuildFromData(SwarmHash.Zero, Enumerable.Repeat(value, 100).ToArray()).SpanData;
+                return new SwarmCac(bmt.Hash(spanData), spanData);
+            }
+            return (BuildChunk(1), BuildChunk(2), [BuildChunk(3), BuildChunk(4), BuildChunk(5)]);
+        }
+
+        private static SwarmShardReference[] BuildShardReferences(
+            SwarmCac repeatedData,
+            SwarmCac otherData,
+            SwarmCac[] parities) =>
+        [
+            new(repeatedData.Hash, false),
+            new(repeatedData.Hash, false),
+            new(otherData.Hash, false),
+            ..parities.Select(p => new SwarmShardReference(p.Hash, true))
+        ];
     }
 }
