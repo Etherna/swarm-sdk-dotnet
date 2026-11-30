@@ -16,6 +16,7 @@ using Etherna.SwarmSdk.Exceptions;
 using Etherna.SwarmSdk.Hashing;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
+using Microsoft.Extensions.Time.Testing;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -330,24 +331,75 @@ namespace Etherna.SwarmSdk.Chunks
                 ((SwarmCac)recoveredChunk).SpanData);
         }
 
+        /// <summary>
+        /// The read of the third data chunk fails with an error: the Data strategy counts it as a failed shard, and the
+        /// Race strategy recovers the chunk with the parities
+        /// </summary>
         [Theory, MemberData(nameof(ReadOnlyChunkStoreBaseTest.ReadFailures), MemberType = typeof(ReadOnlyChunkStoreBaseTest))]
-        public async Task TryFetchAndRecoverPropagatesReadFailure(Exception readFailure)
+        public async Task TryFetchAndRecoverAbsorbsAReadFailureWithTheParities(Exception readFailure)
+        {
+            // Setup.
+            var failingHash = references[2].Reference.Hash;
+            var failingChunkStore = new ReadFailingChunkStore(
+                await BuildChunkStoreWithAllChunksAsync(), failingHash, readFailure);
+            var decoder = new ChunkParityDecoder(references, failingChunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchAndRecoverAsync(RedundancyStrategy.Data, true);
+
+            // Assert.
+            Assert.True(result);
+            Assert.Equal(chunksDictionary[failingHash].SpanData, decoder.GetChunk(failingHash).SpanData);
+        }
+
+        /// <summary>
+        /// Without fallback, the read failure of the third data chunk fails the Data strategy: the not found lists the
+        /// chunk, and has the failure as its cause
+        /// </summary>
+        [Theory, MemberData(nameof(ReadOnlyChunkStoreBaseTest.ReadFailures), MemberType = typeof(ReadOnlyChunkStoreBaseTest))]
+        public async Task FetchChunksReportsAReadFailureAsTheCauseOfTheNotFound(Exception readFailure)
+        {
+            // Setup.
+            var failingChunkStore = new ReadFailingChunkStore(
+                await BuildChunkStoreWithAllChunksAsync(), references[2].Reference.Hash, readFailure);
+            var decoder = new ChunkParityDecoder(references, failingChunkStore);
+
+            // Run.
+            var thrown = await Assert.ThrowsAsync<SwarmChunksNotFoundException>(() =>
+                decoder.FetchChunksAsync(RedundancyStrategy.Data, false));
+
+            // Assert.
+            Assert.Equal([references[2]], thrown.MissingShards);
+            Assert.Same(readFailure, thrown.InnerException);
+        }
+
+        /// <summary>
+        /// The reads of the first two data chunks fail with an error, and the parities are not found: the not found has
+        /// both failures as its cause
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksReportsEveryReadFailureAsTheCauseOfTheNotFound()
         {
             // Setup.
             var chunkStore = new MemoryChunkStore();
-            await chunkStore.AddAsync(chunksDictionary["ddf10d58bc29ff8aa4596d0d6f1c7ad4dc96b422c1f8879f22fbd5cb62c63fac"]); //data
-            await chunkStore.AddAsync(chunksDictionary["45a2fb3301637e7cd235a7f4a26ae78da6a115d87d5f8eef840e35ec1d9833bf"]); //data
-            await chunkStore.AddAsync(chunksDictionary["6e1839ea477eaf6b8a3f6f900cc3fef9ef638af38e351e16cc68151a4ffe8fe9"]); //data
+            await chunkStore.AddAsync(chunksDictionary[references[2].Reference.Hash]);
+            var firstFailure = new InvalidOperationException("first");
+            var secondFailure = new InvalidOperationException("second");
             var failingChunkStore = new ReadFailingChunkStore(
-                chunkStore,
-                "6e1839ea477eaf6b8a3f6f900cc3fef9ef638af38e351e16cc68151a4ffe8fe9",
-                readFailure);
-            
+                new ReadFailingChunkStore(chunkStore, references[0].Reference.Hash, firstFailure),
+                references[1].Reference.Hash,
+                secondFailure);
             var decoder = new ChunkParityDecoder(references, failingChunkStore);
-            
-            // Run & Assert.
-            var thrown = await Assert.ThrowsAnyAsync<Exception>(() => decoder.TryFetchAndRecoverAsync(RedundancyStrategy.Data, false));
-            Assert.Same(readFailure, thrown);
+
+            // Run.
+            var thrown = await Assert.ThrowsAsync<SwarmChunksNotFoundException>(() =>
+                decoder.FetchChunksAsync(RedundancyStrategy.Race, false, forceFetchAllChunks: true));
+
+            // Assert.
+            var cause = Assert.IsType<AggregateException>(thrown.InnerException);
+            Assert.Equal(2, cause.InnerExceptions.Count);
+            Assert.Contains(firstFailure, cause.InnerExceptions);
+            Assert.Contains(secondFailure, cause.InnerExceptions);
         }
 
         /// <summary>
@@ -421,7 +473,7 @@ namespace Etherna.SwarmSdk.Chunks
 
             // Run.
             var result = await decoder.TryFetchChunksAsync(
-                RedundancyStrategy.Race, false, customStrategyTimeout: TimeSpan.FromMinutes(5));
+                RedundancyStrategy.Race, false, customFetchTimeout: TimeSpan.FromMinutes(5));
 
             // Assert.
             Assert.True(result);
@@ -446,7 +498,7 @@ namespace Etherna.SwarmSdk.Chunks
 
             // Run.
             var result = await decoder.TryFetchChunksAsync(
-                RedundancyStrategy.Race, false, customStrategyTimeout: TimeSpan.FromMinutes(5));
+                RedundancyStrategy.Race, false, customFetchTimeout: TimeSpan.FromMinutes(5));
 
             // Assert.
             Assert.False(result);
@@ -475,14 +527,106 @@ namespace Etherna.SwarmSdk.Chunks
 
             // Run.
             var result = await decoder.TryFetchChunksAsync(
-                RedundancyStrategy.Data, true, customStrategyTimeout: TimeSpan.FromMinutes(5));
+                RedundancyStrategy.Data, true, customFetchTimeout: TimeSpan.FromMinutes(5));
 
             // Assert.
             Assert.False(result);
             Assert.Equal(1, missingDataReads);
         }
 
+        /// <summary>
+        /// The read of the third data chunk doesn't answer: when it times out, the Data strategy fails, and the Race
+        /// strategy recovers the data shards with the parities, without asking that chunk again
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksFallsBackWhenAReadDoesNotAnswerInTime()
+        {
+            // Setup.
+            var pendingHash = references[2].Reference.Hash;
+            var pendingReads = 0;
+            var chunkStore = new PendingReadChunkStore(
+                await BuildChunkStoreWithAllChunksAsync(),
+                (hash, _) =>
+                {
+                    if (hash != pendingHash)
+                        return false;
+                    Interlocked.Increment(ref pendingReads);
+                    return true;
+                });
+            var timeProvider = new FakeTimeProvider();
+            var decoder = new ChunkParityDecoder(references, chunkStore, timeProvider);
+
+            // Run.
+            var fetchTask = decoder.TryFetchChunksAsync(
+                RedundancyStrategy.Data, true, customFetchTimeout: TimeSpan.FromSeconds(10));
+            await chunkStore.PendingReadStarted;
+            timeProvider.Advance(TimeSpan.FromSeconds(10));
+            var result = await fetchTask;
+
+            // Assert.
+            Assert.True(result);
+            Assert.False(decoder.HasChunk(pendingHash));
+            Assert.Equal(1, pendingReads);
+        }
+
+        /// <summary>
+        /// Without fallback, the read that doesn't answer in time fails the Data strategy, and is reported as a shard not
+        /// obtained
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksReportsAReadThatDoesNotAnswerInTimeAsNotObtained()
+        {
+            // Setup.
+            var chunkStore = new PendingReadChunkStore(
+                await BuildChunkStoreWithAllChunksAsync(),
+                (hash, _) => hash == references[2].Reference.Hash);
+            var timeProvider = new FakeTimeProvider();
+            var decoder = new ChunkParityDecoder(references, chunkStore, timeProvider);
+
+            // Run.
+            var fetchTask = decoder.FetchChunksAsync(
+                RedundancyStrategy.Data, false, customFetchTimeout: TimeSpan.FromSeconds(10));
+            await chunkStore.PendingReadStarted;
+            timeProvider.Advance(TimeSpan.FromSeconds(10));
+            var thrown = await Assert.ThrowsAsync<SwarmChunksNotFoundException>(() => fetchTask);
+
+            // Assert.
+            Assert.Equal([references[2]], thrown.MissingShards);
+        }
+
+        /// <summary>
+        /// The reads don't answer, and the caller cancels the fetch before they time out: the cancellation propagates
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksPropagatesTheCancellationOfTheCaller()
+        {
+            // Setup.
+            var chunkStore = new PendingReadChunkStore(await BuildChunkStoreWithAllChunksAsync(), (_, _) => true);
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+            using var cancellationTokenSource = new CancellationTokenSource();
+
+            // Run.
+            var fetchTask = decoder.TryFetchChunksAsync(
+                RedundancyStrategy.Data,
+                true,
+                customFetchTimeout: TimeSpan.FromMinutes(5),
+                cancellationToken: cancellationTokenSource.Token);
+            await chunkStore.PendingReadStarted;
+            await cancellationTokenSource.CancelAsync();
+
+            // Assert.
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetchTask);
+        }
+
         // Helpers.
+        private static async Task<MemoryChunkStore> BuildChunkStoreWithAllChunksAsync()
+        {
+            var chunkStore = new MemoryChunkStore();
+            foreach (var chunk in chunksDictionary.Values)
+                await chunkStore.AddAsync(chunk);
+            return chunkStore;
+        }
+
         private static (SwarmCac RepeatedData, SwarmCac OtherData, SwarmCac[] Parities)
             BuildChunksOfAGroupThatRepeatsAChunk()
         {

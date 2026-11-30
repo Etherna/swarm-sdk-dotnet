@@ -109,8 +109,9 @@ namespace Etherna.SwarmSdk.Chunks
             {
                 return;
             }
-            catch (KeyNotFoundException) //chunks of the tree are missing, and reported: what it is can't be told
+            catch (KeyNotFoundException e) when (!IsCausedByReadFailure(e))
             {
+                //chunks of the tree are missing, and reported: what it is can't be told
                 return;
             }
 
@@ -230,6 +231,17 @@ namespace Etherna.SwarmSdk.Chunks
         }
 
         // Helpers.
+        /// <summary>
+        /// A not found of the parity decoder caused by a read failure: a failure of the store, not a missing chunk
+        /// </summary>
+        private static bool IsCausedByReadFailure(Exception exception)
+        {
+            for (var e = exception; e != null; e = e.InnerException)
+                if (e is SwarmChunksNotFoundException { InnerException: not null })
+                    return true;
+            return false;
+        }
+
         private async Task TraverseDataFromChunkHelperAsync(
             SwarmCac rootCac,
             SwarmReference rootReference,
@@ -269,14 +281,19 @@ namespace Etherna.SwarmSdk.Chunks
                 var intermediateChunk = (SwarmDecodedIntermediateCac)decodedChunk;
                 var childReferences = intermediateChunk.ChildReferences;
                     
-                // Run fetch and recover with parity asynchronously.
+                // Run fetch and recover with parity asynchronously. The children not found are reported below; a read
+                // failure the parities couldn't absorb propagates, as the cause of the not found.
                 var decoder = new ChunkParityDecoder(childReferences, chunkStore);
-                await decoder.TryFetchAndRecoverAsync(
-                    redundancyStrategy,
-                    redundancyStrategyFallback,
-                    forceFetchAllChunks: true,
-                    forceRecoverParities: includeParities,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await decoder.FetchAndRecoverAsync(
+                        redundancyStrategy,
+                        redundancyStrategyFallback,
+                        forceFetchAllChunks: true,
+                        forceRecoverParities: includeParities,
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
+                }
+                catch (SwarmChunksNotFoundException e) when (!IsCausedByReadFailure(e)) { }
                 
                 // Try to iterate on child chunks from decoder.
                 var dataReferenceIndex = 0;
@@ -455,8 +472,9 @@ namespace Etherna.SwarmSdk.Chunks
             {
                 await manifestNode.DecodeFromChunkAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (KeyNotFoundException) //chunks of the node are missing, and reported: its forks can't be read
+            catch (KeyNotFoundException e) when (!IsCausedByReadFailure(e))
             {
+                //chunks of the node are missing, and reported: its forks can't be read
                 return;
             }
             
