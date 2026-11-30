@@ -409,6 +409,11 @@ namespace Etherna.SwarmSdk.Chunks
         private SwarmChunksNotFoundException BuildChunksNotFoundException() =>
             new(_shardReferences.Where((_, i) => requestedShards[i] && shardsBuffer[i] == null!).ToArray());
 
+        private async Task<(SwarmHash Hash, SwarmChunk? Chunk)> FetchChunkAsync(
+            SwarmHash hash,
+            CancellationToken cancellationToken) =>
+            (hash, await chunkStore.TryGetAsync(hash, cancellationToken).ConfigureAwait(false));
+
         /// <summary>
         /// Common goal is to fetch at least as many chunks as the number of data shards.
         /// DATA strategy has a max error tolerance of zero.
@@ -473,36 +478,46 @@ namespace Etherna.SwarmSdk.Chunks
             if (!forceFetchAllChunks && failedFetches > allowedErrors)
                 return false;
 
-            // Run chunks query. A repeated chunk is asked once.
+            // Run chunks query. A repeated chunk is asked once, and counts for every shard it fills: the query stops as
+            // soon as the shards obtained are enough, or the shards failed are more than the strategy allows, and the
+            // fetches still running are cancelled.
             hashesToQuery = hashesToQuery.Distinct().ToArray();
             foreach (var hash in hashesToQuery)
                 foreach (var i in hashIndexesMap[hash])
                     requestedShards[i] = true;
             using var timeoutCts = new CancellationTokenSource(customStrategyTimeout ?? DefaultTimeout);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-            var results = await chunkStore.GetAsync(
-                hashesToQuery,
-                canReturnAfterFailed: forceFetchAllChunks ? null : allowedErrors + 1,
-                canReturnAfterSucceeded: dataShardsAmount - succeededFetches,
-                cancellationToken: linkedCts.Token).ConfigureAwait(false);
-
-            // Verify results. A chunk fills, or fails, every shard it is repeated in.
-            foreach (var hash in hashesToQuery)
+            var fetchTasks = hashesToQuery.Select(hash => FetchChunkAsync(hash, linkedCts.Token)).ToList();
+            try
             {
-                if (!results.TryGetValue(hash, out var chunk))
-                    continue;
-
-                var isCac = chunk is SwarmCac; //validate chunk is not null or SOC
-                if (isCac)
-                    StoreFetchedChunk(hash, chunk!);
-                foreach (var shardIndex in hashIndexesMap[hash].Where(i => fetchResults[i] == null))
+                while (fetchTasks.Count > 0)
                 {
-                    fetchResults[shardIndex] = isCac;
+                    var completedTask = await Task.WhenAny(fetchTasks).ConfigureAwait(false);
+                    fetchTasks.Remove(completedTask);
+                    var (hash, chunk) = await completedTask.ConfigureAwait(false);
+
+                    // A chunk fills, or fails, every shard it is repeated in.
+                    var isCac = chunk is SwarmCac; //validate chunk is not null or SOC
                     if (isCac)
-                        succeededFetches++;
-                    else
-                        failedFetches++;
+                        StoreFetchedChunk(hash, chunk!);
+                    foreach (var shardIndex in hashIndexesMap[hash].Where(i => fetchResults[i] == null))
+                    {
+                        fetchResults[shardIndex] = isCac;
+                        if (isCac)
+                            succeededFetches++;
+                        else
+                            failedFetches++;
+                    }
+
+                    if (succeededFetches >= dataShardsAmount)
+                        return true;
+                    if (!forceFetchAllChunks && failedFetches > allowedErrors)
+                        return false;
                 }
+            }
+            finally
+            {
+                await linkedCts.CancelAsync().ConfigureAwait(false);
             }
 
             return succeededFetches >= dataShardsAmount;
