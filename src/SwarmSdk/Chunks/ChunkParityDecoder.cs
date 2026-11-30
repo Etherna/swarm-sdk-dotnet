@@ -31,7 +31,7 @@ namespace Etherna.SwarmSdk.Chunks
     public sealed class ChunkParityDecoder
     {
         // Consts.
-        private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan DefaultFetchTimeout = TimeSpan.FromSeconds(30);
 
         // Fields.
         private readonly IReadOnlyChunkStore chunkStore;
@@ -41,28 +41,34 @@ namespace Etherna.SwarmSdk.Chunks
         private readonly byte[][] shardsBuffer; //byte[i] could be null when relative chunk is not present
         private readonly int[] fetchedLengths; //0 when the shard was not fetched: absent, or recovered
         private readonly bool[] requestedShards; //true when the shard was asked to the store
+        private readonly List<Exception> readFailures = []; //the reads that failed with an error, not a not found
 
         private readonly int dataShardsAmount;
+        private readonly TimeProvider timeProvider;
 
         // Constructor.
         public ChunkParityDecoder(
             ReadOnlySpan<byte> plainSpanData,
             bool encryptedDataReferences,
-            IReadOnlyChunkStore chunkStore)
+            IReadOnlyChunkStore chunkStore,
+            TimeProvider? timeProvider = null)
             : this(SwarmCac.GetIntermediateReferencesFromSpanData(
                     plainSpanData[..SwarmCac.SpanSize],
                     plainSpanData[SwarmCac.SpanSize..],
                     encryptedDataReferences),
-                chunkStore)
+                chunkStore,
+                timeProvider)
         { }
 
         public ChunkParityDecoder(
             IEnumerable<SwarmShardReference> shardReferences,
-            IReadOnlyChunkStore chunkStore)
+            IReadOnlyChunkStore chunkStore,
+            TimeProvider? timeProvider = null)
         {
             ArgumentNullException.ThrowIfNull(shardReferences);
 
             this.chunkStore = chunkStore;
+            this.timeProvider = timeProvider ?? TimeProvider.System;
             _shardReferences = shardReferences.ToArray();
             shardsBuffer = new byte[_shardReferences.Length][];
             fetchedLengths = new int[_shardReferences.Length];
@@ -102,7 +108,7 @@ namespace Etherna.SwarmSdk.Chunks
         public async Task FetchAndRecoverAsync(
             RedundancyStrategy firstStrategy,
             bool strategyFallback,
-            TimeSpan? customStrategyTimeout = null,
+            TimeSpan? customFetchTimeout = null,
             bool forceFetchAllChunks = false,
             bool forceRecoverParities = false,
             CancellationToken cancellationToken = default)
@@ -115,7 +121,7 @@ namespace Etherna.SwarmSdk.Chunks
             await FetchChunksAsync(
                 firstStrategy,
                 strategyFallback,
-                customStrategyTimeout,
+                customFetchTimeout,
                 forceFetchAllChunks,
                 cancellationToken).ConfigureAwait(false);
 
@@ -128,14 +134,15 @@ namespace Etherna.SwarmSdk.Chunks
         /// </summary>
         /// <param name="firstStrategy">First strategy to try. None is not allowed</param>
         /// <param name="strategyFallback">When true and a strategy fails, fallback to try the next</param>
-        /// <param name="customStrategyTimeout">Optional custom timeout for each strategy</param>
+        /// <param name="customFetchTimeout">Optional custom timeout for each chunk read: a read that doesn't answer in time
+        /// fails its shards, as a chunk not found</param>
         /// <param name="cancellationToken">Cancellation token</param>
         /// <exception cref="SwarmChunksNotFoundException">No strategy obtained the data shards: it lists the shards
         /// asked and not obtained</exception>
         public async Task FetchChunksAsync(
             RedundancyStrategy firstStrategy,
             bool strategyFallback,
-            TimeSpan? customStrategyTimeout = null,
+            TimeSpan? customFetchTimeout = null,
             bool forceFetchAllChunks = false,
             CancellationToken cancellationToken = default)
         {
@@ -155,7 +162,7 @@ namespace Etherna.SwarmSdk.Chunks
                 succeeded = await TryRunStrategyAsync(
                     strategy,
                     fetchResults,
-                    customStrategyTimeout,
+                    customFetchTimeout,
                     forceFetchAllChunks,
                     cancellationToken).ConfigureAwait(false);
                 if (!strategyFallback)
@@ -280,7 +287,7 @@ namespace Etherna.SwarmSdk.Chunks
         public async Task<bool> TryFetchAndRecoverAsync(
             RedundancyStrategy firstStrategy,
             bool strategyFallback,
-            TimeSpan? customStrategyTimeout = null,
+            TimeSpan? customFetchTimeout = null,
             bool forceFetchAllChunks = false,
             bool forceRecoverParities = false,
             CancellationToken cancellationToken = default)
@@ -290,7 +297,7 @@ namespace Etherna.SwarmSdk.Chunks
                 await FetchAndRecoverAsync(
                     firstStrategy,
                     strategyFallback,
-                    customStrategyTimeout,
+                    customFetchTimeout,
                     forceFetchAllChunks,
                     forceRecoverParities,
                     cancellationToken).ConfigureAwait(false);
@@ -307,13 +314,14 @@ namespace Etherna.SwarmSdk.Chunks
         /// </summary>
         /// <param name="firstStrategy">First strategy to try. None is not allowed</param>
         /// <param name="strategyFallback">When true and a strategy fails, fallback to try the next</param>
-        /// <param name="customStrategyTimeout">Optional custom timeout for each strategy</param>
+        /// <param name="customFetchTimeout">Optional custom timeout for each chunk read: a read that doesn't answer in time
+        /// fails its shards, as a chunk not found</param>
         /// <param name="cancellationToken">Cancellation token</param>
         /// <returns>Succeeded recovery</returns>
         public async Task<bool> TryFetchChunksAsync(
             RedundancyStrategy firstStrategy,
             bool strategyFallback,
-            TimeSpan? customStrategyTimeout = null,
+            TimeSpan? customFetchTimeout = null,
             bool forceFetchAllChunks = false,
             CancellationToken cancellationToken = default)
         {
@@ -322,7 +330,7 @@ namespace Etherna.SwarmSdk.Chunks
                 await FetchChunksAsync(
                     firstStrategy,
                     strategyFallback,
-                    customStrategyTimeout,
+                    customFetchTimeout,
                     forceFetchAllChunks,
                     cancellationToken).ConfigureAwait(false);
                 return true;
@@ -406,13 +414,46 @@ namespace Etherna.SwarmSdk.Chunks
         /// <summary>
         /// The not found of the shards asked to the store and not obtained
         /// </summary>
-        private SwarmChunksNotFoundException BuildChunksNotFoundException() =>
-            new(_shardReferences.Where((_, i) => requestedShards[i] && shardsBuffer[i] == null!).ToArray());
+        private SwarmChunksNotFoundException BuildChunksNotFoundException()
+        {
+            var missingShards = _shardReferences.Where((_, i) => requestedShards[i] && shardsBuffer[i] == null!).ToArray();
+            return readFailures.Count switch
+            {
+                0 => new SwarmChunksNotFoundException(missingShards),
+                1 => new SwarmChunksNotFoundException(
+                    missingShards, SwarmChunksNotFoundException.BuildMessage(missingShards), readFailures[0]),
+                _ => new SwarmChunksNotFoundException(
+                    missingShards, SwarmChunksNotFoundException.BuildMessage(missingShards),
+                    new AggregateException(readFailures))
+            };
+        }
 
-        private async Task<(SwarmHash Hash, SwarmChunk? Chunk)> FetchChunkAsync(
+        /// <summary>
+        /// Read a chunk. A read that doesn't answer in time gives no chunk, as a chunk not found; a read that fails with
+        /// an error gives no chunk and the error. Only the cancellation of the token propagates
+        /// </summary>
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types")]
+        private async Task<(SwarmHash Hash, SwarmChunk? Chunk, Exception? Failure)> FetchChunkAsync(
             SwarmHash hash,
-            CancellationToken cancellationToken) =>
-            (hash, await chunkStore.TryGetAsync(hash, cancellationToken).ConfigureAwait(false));
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            using var timeoutCts = new CancellationTokenSource(timeout, timeProvider);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+            try
+            {
+                return (hash, await chunkStore.TryGetAsync(hash, linkedCts.Token).ConfigureAwait(false), null);
+            }
+            catch (OperationCanceledException) when (
+                timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                return (hash, null, null);
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                return (hash, null, e);
+            }
+        }
 
         /// <summary>
         /// Common goal is to fetch at least as many chunks as the number of data shards.
@@ -423,7 +464,7 @@ namespace Etherna.SwarmSdk.Chunks
         private async Task<bool> TryRunStrategyAsync(
             RedundancyStrategy strategy,
             bool?[] fetchResults,
-            TimeSpan? customStrategyTimeout,
+            TimeSpan? customFetchTimeout,
             bool forceFetchAllChunks,
             CancellationToken cancellationToken)
         {
@@ -480,21 +521,25 @@ namespace Etherna.SwarmSdk.Chunks
 
             // Run chunks query. A repeated chunk is asked once, and counts for every shard it fills: the query stops as
             // soon as the shards obtained are enough, or the shards failed are more than the strategy allows, and the
-            // fetches still running are cancelled.
+            // fetches still running are cancelled. A read that doesn't answer in time, or that fails with an error, fails
+            // its shards as a chunk not found, and the next strategy doesn't ask it again. The errors are the cause of
+            // the not found, when no strategy succeeds.
             hashesToQuery = hashesToQuery.Distinct().ToArray();
             foreach (var hash in hashesToQuery)
                 foreach (var i in hashIndexesMap[hash])
                     requestedShards[i] = true;
-            using var timeoutCts = new CancellationTokenSource(customStrategyTimeout ?? DefaultTimeout);
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-            var fetchTasks = hashesToQuery.Select(hash => FetchChunkAsync(hash, linkedCts.Token)).ToList();
+            var fetchTimeout = customFetchTimeout ?? DefaultFetchTimeout;
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var fetchTasks = hashesToQuery.Select(hash => FetchChunkAsync(hash, fetchTimeout, linkedCts.Token)).ToList();
             try
             {
                 while (fetchTasks.Count > 0)
                 {
                     var completedTask = await Task.WhenAny(fetchTasks).ConfigureAwait(false);
                     fetchTasks.Remove(completedTask);
-                    var (hash, chunk) = await completedTask.ConfigureAwait(false);
+                    var (hash, chunk, failure) = await completedTask.ConfigureAwait(false);
+                    if (failure != null)
+                        readFailures.Add(failure);
 
                     // A chunk fills, or fails, every shard it is repeated in.
                     var isCac = chunk is SwarmCac; //validate chunk is not null or SOC

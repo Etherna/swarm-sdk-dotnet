@@ -76,14 +76,9 @@ namespace Etherna.SwarmSdk.Exceptions
 
         // Internals.
         /// <summary>
-        /// The hashes of the shards, comma separated, the parities marked as such
+        /// The message of the shards not fetched
         /// </summary>
-        internal static string DescribeShards(IEnumerable<SwarmShardReference> shards) =>
-            string.Join(", ", shards.Select(s =>
-                s.IsParity ? $"{s.Reference.Hash} (parity)" : s.Reference.Hash.ToString()));
-
-        // Helpers.
-        private static string BuildMessage(IReadOnlyList<SwarmShardReference> missingShards)
+        internal static string BuildMessage(IReadOnlyList<SwarmShardReference> missingShards)
         {
             ArgumentNullException.ThrowIfNull(missingShards);
 
@@ -91,5 +86,12 @@ namespace Etherna.SwarmSdk.Exceptions
                 "No chunk could be fetched" :
                 $"Chunks {DescribeShards(missingShards)} could not be fetched";
         }
+
+        /// <summary>
+        /// The hashes of the shards, comma separated, the parities marked as such
+        /// </summary>
+        internal static string DescribeShards(IEnumerable<SwarmShardReference> shards) =>
+            string.Join(", ", shards.Select(s =>
+                s.IsParity ? $"{s.Reference.Hash} (parity)" : s.Reference.Hash.ToString()));
     }
 }
