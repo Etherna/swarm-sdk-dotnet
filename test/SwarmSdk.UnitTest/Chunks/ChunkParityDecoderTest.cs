@@ -105,11 +105,7 @@ namespace Etherna.SwarmSdk.Chunks
                     tests.Add(new(chunkStore, RedundancyStrategy.Data, true));
                 }
                 
-                // Prox strategy fails.
-                //not implemented
-                
-                // Prox strategy succeeds.
-                //not implemented
+                // Prox strategy: see the Prox tests, it needs a store that reads through a node.
                 
                 // Race strategy fails.
                 {
@@ -618,7 +614,149 @@ namespace Etherna.SwarmSdk.Chunks
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetchTask);
         }
 
+        /// <summary>
+        /// The Data strategy fails on the third data chunk, and the Prox strategy asks only the parity nearest to the
+        /// node, the one at its overlay: it fills the shard the data shards miss
+        /// </summary>
+        [Fact]
+        public async Task ProxAsksTheShardNearestToTheNodeForEachDataShardMissing()
+        {
+            // Setup.
+            var chunkStore = new NodeOverlayChunkStore(
+                await BuildChunkStoreWithChunksAsync(0, 1, 3, 4, 5),
+                new SwarmOverlayAddress(references[4].Reference.Hash.ToString()));
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(RedundancyStrategy.Data, true);
+
+            // Assert.
+            Assert.True(result);
+            Assert.Equal(
+                new[] { 0, 1, 2, 4 }.Select(i => references[i].Reference.Hash).Order(),
+                chunkStore.Reads.Keys.Order());
+            Assert.All(chunkStore.Reads.Values, reads => Assert.Equal(1, reads));
+        }
+
+        /// <summary>
+        /// As first strategy, the Prox strategy asks the three shards nearest to the node among data and parities, the
+        /// one at its overlay included, as many as the data shards, and leaves the others
+        /// </summary>
+        [Fact]
+        public async Task ProxAsksAsManyShardsAsTheDataShards()
+        {
+            // Setup.
+            var chunkStore = new NodeOverlayChunkStore(
+                await BuildChunkStoreWithChunksAsync(0, 1, 2, 3, 4, 5),
+                new SwarmOverlayAddress(references[5].Reference.Hash.ToString()));
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(RedundancyStrategy.Prox, false);
+
+            // Assert.
+            Assert.True(result);
+            Assert.Equal(3, chunkStore.Reads.Count);
+            Assert.Contains(references[5].Reference.Hash, chunkStore.Reads.Keys);
+        }
+
+        /// <summary>
+        /// The store reads through two nodes, and two data chunks are missing: the Prox strategy asks the two parities at
+        /// the overlays of the nodes, each the nearest to one of them, and leaves the third, which is nearer to the first
+        /// node than the parity at the second
+        /// </summary>
+        [Fact]
+        public async Task ProxMeasuresEachShardFromTheNodeNearestToIt()
+        {
+            // Setup.
+            var chunkStore = new NodeOverlayChunkStore(
+                await BuildChunkStoreWithChunksAsync(0, 3, 4, 5),
+                new SwarmOverlayAddress(references[3].Reference.Hash.ToString()),
+                new SwarmOverlayAddress(references[4].Reference.Hash.ToString()));
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(RedundancyStrategy.Data, true, forceFetchAllChunks: true);
+
+            // Assert.
+            Assert.True(result);
+            Assert.Equal(1, chunkStore.Reads[references[3].Reference.Hash]);
+            Assert.Equal(1, chunkStore.Reads[references[4].Reference.Hash]);
+            Assert.False(chunkStore.Reads.ContainsKey(references[5].Reference.Hash));
+        }
+
+        /// <summary>
+        /// The parity nearest to the node is not found: the Prox strategy, which tolerates no failure, fails, and the
+        /// Race strategy obtains the other shards without asking that one again
+        /// </summary>
+        [Fact]
+        public async Task ProxFallsBackToRaceWhenTheNearestShardIsNotFound()
+        {
+            // Setup.
+            var chunkStore = new NodeOverlayChunkStore(
+                await BuildChunkStoreWithChunksAsync(0, 1, 3, 5),
+                new SwarmOverlayAddress(references[4].Reference.Hash.ToString()));
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(RedundancyStrategy.Prox, true);
+
+            // Assert.
+            Assert.True(result);
+            Assert.Equal(1, chunkStore.Reads[references[4].Reference.Hash]);
+        }
+
+        /// <summary>
+        /// A store that reads through no node fails the Prox strategy without asking any chunk
+        /// </summary>
+        [Fact]
+        public async Task ProxFailsWithoutTheOverlayOfANode()
+        {
+            // Setup.
+            var chunkStore = new NodeOverlayChunkStore(
+                await BuildChunkStoreWithChunksAsync(0, 1, 3, 4, 5),
+                () => Task.FromResult<IReadOnlyCollection<SwarmOverlayAddress>>([]));
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(RedundancyStrategy.Prox, false);
+
+            // Assert.
+            Assert.False(result);
+            Assert.Empty(chunkStore.Reads);
+        }
+
+        /// <summary>
+        /// The store fails to read the overlay of its node: the Prox strategy fails, and the not found has the error as
+        /// its cause
+        /// </summary>
+        [Fact]
+        public async Task ProxReportsAFailedReadOfTheNodeOverlayAsTheCauseOfTheNotFound()
+        {
+            // Setup.
+            var readFailure = new InvalidOperationException("No healthy nodes found");
+            var chunkStore = new NodeOverlayChunkStore(
+                await BuildChunkStoreWithChunksAsync(0, 1, 3, 4, 5),
+                () => Task.FromException<IReadOnlyCollection<SwarmOverlayAddress>>(readFailure));
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var thrown = await Assert.ThrowsAsync<SwarmChunksNotFoundException>(() =>
+                decoder.FetchChunksAsync(RedundancyStrategy.Prox, false));
+
+            // Assert.
+            Assert.Same(readFailure, thrown.InnerException);
+        }
+
         // Helpers.
+        private static async Task<MemoryChunkStore> BuildChunkStoreWithChunksAsync(params int[] referenceIndexes)
+        {
+            var chunkStore = new MemoryChunkStore();
+            foreach (var i in referenceIndexes)
+                await chunkStore.AddAsync(chunksDictionary[references[i].Reference.Hash]);
+            return chunkStore;
+        }
+
         private static async Task<MemoryChunkStore> BuildChunkStoreWithAllChunksAsync()
         {
             var chunkStore = new MemoryChunkStore();

@@ -24,7 +24,7 @@ namespace Etherna.SwarmSdk.Stores
     public class CacheChunkStore(
         IChunkStore sourceChunkStore,
         IDictionary<SwarmHash, SwarmChunk>? chunksCache = null)
-        : ReadOnlyChunkStoreBase, IChunkStore
+        : ReadOnlyChunkStoreBase, IChunkStore, IProximityAwareChunkStore
     {
         // Properties.
         private IDictionary<SwarmHash, SwarmChunk> ChunksCache { get; } =
@@ -87,6 +87,15 @@ namespace Etherna.SwarmSdk.Stores
             
             return results;
         }
+
+        /// <summary>
+        /// The overlay addresses of the nodes the source store reads through
+        /// </summary>
+        public Task<IReadOnlyCollection<SwarmOverlayAddress>> GetNodeOverlaysAsync(
+            CancellationToken cancellationToken = default) =>
+            sourceChunkStore is IProximityAwareChunkStore proximityAwareChunkStore ?
+                proximityAwareChunkStore.GetNodeOverlaysAsync(cancellationToken) :
+                Task.FromResult<IReadOnlyCollection<SwarmOverlayAddress>>([]);
 
         public Task<bool> RemoveAsync(SwarmHash hash, CancellationToken cancellationToken = default)
         {

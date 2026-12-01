@@ -31,7 +31,7 @@ namespace Etherna.SwarmSdk.Stores
         Hasher hasher,
         TimeSpan? customLevelDelay = null,
         TimeProvider? customTimeProvider = null)
-        : ReadOnlyChunkStoreBase
+        : ReadOnlyChunkStoreBase, IProximityAwareChunkStore
     {
         // Fields.
         /// <summary>
@@ -112,6 +112,15 @@ namespace Etherna.SwarmSdk.Stores
                 await cts.CancelAsync().ConfigureAwait(false);
             }
         }
+
+        /// <summary>
+        /// The overlay addresses of the nodes the source store reads through
+        /// </summary>
+        public Task<IReadOnlyCollection<SwarmOverlayAddress>> GetNodeOverlaysAsync(
+            CancellationToken cancellationToken = default) =>
+            sourceChunkStore is IProximityAwareChunkStore proximityAwareChunkStore ?
+                proximityAwareChunkStore.GetNodeOverlaysAsync(cancellationToken) :
+                Task.FromResult<IReadOnlyCollection<SwarmOverlayAddress>>([]);
 
         // Helpers.
         private async Task<SwarmChunk> FetchReplicaAsync(

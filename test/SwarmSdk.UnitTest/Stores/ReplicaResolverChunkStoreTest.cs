@@ -358,5 +358,36 @@ namespace Etherna.SwarmSdk.Stores
             Assert.Same(replicaFailure, thrown);
             Assert.Equal(3, requests.Count); //the original and both replicas were tried
         }
+
+        [Fact]
+        public async Task GetNodeOverlaysAnswersTheOnesOfTheSourceStore()
+        {
+            // Setup.
+            SwarmOverlayAddress[] sourceNodeOverlays =
+            [
+                new("1111111111111111111111111111111111111111111111111111111111111111"),
+                new("2222222222222222222222222222222222222222222222222222222222222222")
+            ];
+            var chunkStore = new ReplicaResolverChunkStore(new NodeOverlayChunkStore(new MemoryChunkStore(), sourceNodeOverlays), RedundancyLevel.Medium, new Hasher());
+
+            // Run.
+            var nodeOverlays = await chunkStore.GetNodeOverlaysAsync();
+
+            // Assert.
+            Assert.Equal(sourceNodeOverlays, nodeOverlays);
+        }
+
+        [Fact]
+        public async Task GetNodeOverlaysAnswersNoneOverASourceStoreWithNoNode()
+        {
+            // Setup.
+            var chunkStore = new ReplicaResolverChunkStore(new MemoryChunkStore(), RedundancyLevel.Medium, new Hasher());
+
+            // Run.
+            var nodeOverlays = await chunkStore.GetNodeOverlaysAsync();
+
+            // Assert.
+            Assert.Empty(nodeOverlays);
+        }
     }
 }

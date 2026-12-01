@@ -103,6 +103,26 @@ namespace Etherna.SwarmSdk.Stores
             Assert.Null(chunk);
         }
         
+        [Fact]
+        public async Task GetNodeOverlaysReadsTheOverlayOfTheNodeOnce()
+        {
+            // Setup.
+            SwarmOverlayAddress overlay = "1111111111111111111111111111111111111111111111111111111111111111";
+            var swarmClientMock = new Mock<ISwarmClient>();
+            swarmClientMock.Setup(c => c.GetNodeAddressesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SwarmNodeAddresses(overlay, [], EthAddress.Zero, "", "", ""));
+            var chunkStore = new SwarmClientChunkStore(swarmClientMock.Object);
+
+            // Run.
+            var firstOverlays = await chunkStore.GetNodeOverlaysAsync();
+            var secondOverlays = await chunkStore.GetNodeOverlaysAsync();
+
+            // Assert.
+            Assert.Equal([overlay], firstOverlays);
+            Assert.Equal([overlay], secondOverlays);
+            swarmClientMock.Verify(c => c.GetNodeAddressesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+        
         [Theory, MemberData(nameof(ReadFailures))]
         public async Task TryGetPropagatesReadFailure(Exception readFailure)
         {

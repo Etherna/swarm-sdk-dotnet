@@ -22,10 +22,11 @@ using System.Threading.Tasks;
 namespace Etherna.SwarmSdk.Stores
 {
     public class SwarmClientChunkStore(ISwarmClient swarmClient)
-        : ReadOnlyChunkStoreBase
+        : ReadOnlyChunkStoreBase, IProximityAwareChunkStore
     {
         // Fields.
         private readonly ConcurrentQueue<SwarmChunkBmt> swarmChunkBmtPool = new();
+        private SwarmOverlayAddress[]? nodeOverlays; //read once: the overlay of a node doesn't change
         
         // Methods.
         public override async Task<SwarmChunk> GetAsync(SwarmHash hash, CancellationToken cancellationToken = default)
@@ -50,6 +51,21 @@ namespace Etherna.SwarmSdk.Stores
                 swarmChunkBmt.Clear();
                 swarmChunkBmtPool.Enqueue(swarmChunkBmt);
             }
+        }
+
+        /// <summary>
+        /// The overlay address of the node, the only one the store reads through, read from it the first time
+        /// </summary>
+        public async Task<IReadOnlyCollection<SwarmOverlayAddress>> GetNodeOverlaysAsync(
+            CancellationToken cancellationToken = default)
+        {
+            if (Volatile.Read(ref nodeOverlays) is { } readNodeOverlays)
+                return readNodeOverlays;
+
+            var addresses = await swarmClient.GetNodeAddressesAsync(cancellationToken).ConfigureAwait(false);
+            SwarmOverlayAddress[] overlays = [addresses.Overlay];
+            Volatile.Write(ref nodeOverlays, overlays);
+            return overlays;
         }
 
         public override Task<bool> HasChunkAsync(SwarmHash hash, CancellationToken cancellationToken = default) =>
