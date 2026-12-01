@@ -23,7 +23,7 @@ namespace Etherna.SwarmSdk.Stores
     /// <summary>
     /// A chunk store that reads from the first chunk store, and mirrors changes also to secondary chunk stores
     /// </summary>
-    public class MirroringChunkStore : IChunkStore
+    public class MirroringChunkStore : IChunkStore, IProximityAwareChunkStore
     {
         // Fields.
         private readonly IChunkStore firstChunkStore;
@@ -64,6 +64,15 @@ namespace Etherna.SwarmSdk.Stores
             CancellationToken cancellationToken = default) =>
             firstChunkStore.GetAsync(
                 hashes, canReturnAfterFailed, canReturnAfterSucceeded, cancellationToken);
+
+        /// <summary>
+        /// The overlay addresses of the nodes the first store reads through: the one the reads go to
+        /// </summary>
+        public Task<IReadOnlyCollection<SwarmOverlayAddress>> GetNodeOverlaysAsync(
+            CancellationToken cancellationToken = default) =>
+            firstChunkStore is IProximityAwareChunkStore proximityAwareChunkStore ?
+                proximityAwareChunkStore.GetNodeOverlaysAsync(cancellationToken) :
+                Task.FromResult<IReadOnlyCollection<SwarmOverlayAddress>>([]);
 
         public Task<bool> HasChunkAsync(SwarmHash hash, CancellationToken cancellationToken = default) =>
             firstChunkStore.HasChunkAsync(hash, cancellationToken);

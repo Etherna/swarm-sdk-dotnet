@@ -32,6 +32,8 @@ namespace Etherna.SwarmSdk.Chunks
     {
         // Consts.
         private static readonly TimeSpan DefaultFetchTimeout = TimeSpan.FromSeconds(30);
+        private static readonly Comparer<byte[]> DistanceComparer =
+            Comparer<byte[]>.Create((x, y) => x.AsSpan().SequenceCompareTo(y));
 
         // Fields.
         private readonly IReadOnlyChunkStore chunkStore;
@@ -456,8 +458,73 @@ namespace Etherna.SwarmSdk.Chunks
         }
 
         /// <summary>
+        /// The distance of a hash from the node nearest to it
+        /// </summary>
+        private static byte[] GetDistanceFromNearestNode(
+            SwarmHash hash,
+            IReadOnlyCollection<SwarmOverlayAddress> nodeOverlays)
+        {
+            byte[]? nearestDistance = null;
+            foreach (var nodeOverlay in nodeOverlays)
+            {
+                var distance = hash.GetDistanceBytesFrom(nodeOverlay);
+                if (nearestDistance is null || DistanceComparer.Compare(distance, nearestDistance) < 0)
+                    nearestDistance = distance;
+            }
+            return nearestDistance!;
+        }
+
+        /// <summary>
+        /// The hashes of the shards not tried yet nearest to the nodes, data or parity, as many as it takes to fill the
+        /// shards the data shards miss. A shard is as near as the node nearest to it, and a repeated chunk fills every
+        /// shard it is in
+        /// </summary>
+        private SwarmHash[] SelectNearestShardHashes(
+            bool?[] fetchResults,
+            IReadOnlyCollection<SwarmOverlayAddress> nodeOverlays)
+        {
+            var shardsToFill = dataShardsAmount - fetchResults.Count(r => r == true);
+            var selectedHashes = new List<SwarmHash>();
+            foreach (var hash in _shardReferences
+                         .Where((_, i) => fetchResults[i] == null)
+                         .Select(r => r.Reference.Hash)
+                         .Distinct()
+                         .OrderBy(h => GetDistanceFromNearestNode(h, nodeOverlays), DistanceComparer))
+            {
+                if (shardsToFill <= 0)
+                    break;
+                selectedHashes.Add(hash);
+                shardsToFill -= hashIndexesMap[hash].Count(i => fetchResults[i] == null);
+            }
+            return selectedHashes.ToArray();
+        }
+
+        /// <summary>
+        /// The overlay addresses of the nodes the store reads through. A store that can't tell them fails the Prox
+        /// strategy, as a store that fails to read them, whose error is a cause of the not found. Only the cancellation
+        /// of the token propagates
+        /// </summary>
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types")]
+        private async Task<IReadOnlyCollection<SwarmOverlayAddress>> TryGetNodeOverlaysAsync(
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                return chunkStore is IProximityAwareChunkStore proximityAwareChunkStore ?
+                    await proximityAwareChunkStore.GetNodeOverlaysAsync(cancellationToken).ConfigureAwait(false) :
+                    [];
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                readFailures.Add(e);
+                return [];
+            }
+        }
+
+        /// <summary>
         /// Common goal is to fetch at least as many chunks as the number of data shards.
         /// DATA strategy has a max error tolerance of zero.
+        /// PROX strategy has a max error tolerance of zero, past the failures of the strategies before.
         /// RACE strategy has a max error tolerance of number of parity chunks.
         /// </summary>
         /// <returns>Succeeded result</returns>
@@ -485,8 +552,13 @@ namespace Etherna.SwarmSdk.Chunks
                         .ToArray();
                     break;
 
-                case RedundancyStrategy.Prox: //proximity driven selective fetching
-                    return false; //TODO: strategy not implemented
+                case RedundancyStrategy.Prox: //the shards nearest to the nodes, as many as the data shards miss
+                    var nodeOverlays = await TryGetNodeOverlaysAsync(cancellationToken).ConfigureAwait(false);
+                    if (nodeOverlays.Count == 0)
+                        return false;
+                    allowedErrors = fetchResults.Count(r => r == false); //no failure more than the strategies before
+                    hashesToQuery = SelectNearestShardHashes(fetchResults, nodeOverlays);
+                    break;
 
                 case RedundancyStrategy.Race:
                     allowedErrors = _shardReferences.Length - dataShardsAmount;
