@@ -109,6 +109,7 @@ namespace Etherna.SwarmSdk.Stores
             // Setup.
             SwarmOverlayAddress overlay = "1111111111111111111111111111111111111111111111111111111111111111";
             var swarmClientMock = new Mock<ISwarmClient>();
+            swarmClientMock.Setup(c => c.ApiCompatibility).Returns(SwarmClients.Bee);
             swarmClientMock.Setup(c => c.GetNodeAddressesAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new SwarmNodeAddresses(overlay, [], EthAddress.Zero, "", "", ""));
             var chunkStore = new SwarmClientChunkStore(swarmClientMock.Object);
@@ -121,6 +122,27 @@ namespace Etherna.SwarmSdk.Stores
             Assert.Equal([overlay], firstOverlays);
             Assert.Equal([overlay], secondOverlays);
             swarmClientMock.Verify(c => c.GetNodeAddressesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        /// <summary>
+        /// A Beehive node doesn't tell its node addresses: asking them throws
+        /// </summary>
+        [Fact]
+        public async Task GetNodeOverlaysAnswersNoneWithABeehiveNode()
+        {
+            // Setup.
+            var swarmClientMock = new Mock<ISwarmClient>();
+            swarmClientMock.Setup(c => c.ApiCompatibility).Returns(SwarmClients.Beehive);
+            swarmClientMock.Setup(c => c.GetNodeAddressesAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new NotSupportedException());
+            var chunkStore = new SwarmClientChunkStore(swarmClientMock.Object);
+
+            // Run.
+            var nodeOverlays = await chunkStore.GetNodeOverlaysAsync();
+
+            // Assert.
+            Assert.Empty(nodeOverlays);
+            swarmClientMock.Verify(c => c.GetNodeAddressesAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
         
         [Theory, MemberData(nameof(ReadFailures))]

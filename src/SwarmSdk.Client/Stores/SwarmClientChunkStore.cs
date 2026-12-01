@@ -54,11 +54,14 @@ namespace Etherna.SwarmSdk.Stores
         }
 
         /// <summary>
-        /// The overlay address of the node, the only one the store reads through, read from it the first time
+        /// The overlay address of the node, the only one the store reads through, read from it the first time. None
+        /// with a Beehive node, which doesn't tell its node addresses: it routes the reads among its own nodes
         /// </summary>
         public async Task<IReadOnlyCollection<SwarmOverlayAddress>> GetNodeOverlaysAsync(
             CancellationToken cancellationToken = default)
         {
+            if (swarmClient.ApiCompatibility == SwarmClients.Beehive)
+                return [];
             if (Volatile.Read(ref nodeOverlays) is { } readNodeOverlays)
                 return readNodeOverlays;
 
