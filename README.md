@@ -145,6 +145,14 @@ practices references.
 
 The libraries multi-target **.NET 8, 9 and 10**. Install them into any project on a compatible framework.
 
+On **Linux** the SDK needs **OpenSSL** installed on the system, in a version the .NET runtime supports (see the
+[.NET dependencies on Linux](https://learn.microsoft.com/dotnet/core/install/linux)). The cryptography of .NET
+is implemented on OpenSSL there, and the SDK loads it as soon as it chunks a content: every hasher pipeline
+derives the public key of the owner of the root replicas, whatever the redundancy level. An application that
+only computes references offline needs it too, not only one that talks to a Bee node over https. Without it,
+chunking a content fails with a `TypeInitializationException` of `Interop.Crypto`, caused by a
+`DllNotFoundException` of `libSystem.Security.Cryptography.Native.OpenSsl`.
+
 ## Building and testing
 
 SwarmSDK builds with the standard .NET SDK:
