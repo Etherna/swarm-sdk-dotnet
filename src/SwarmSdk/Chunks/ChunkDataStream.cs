@@ -215,16 +215,17 @@ namespace Etherna.SwarmSdk.Chunks
             /*
              * When chunks have parities, these needs to be resolved with a ChunkParityDecoder, that will try
              * to fetch and recover child chunks.
-             * Each decoder is responsible for decoding a single chunk, so we need a list of decoders for each level.
-             * Associated with each decoder there is also a list of references to explore, resolvable from that
-             * specific decoder.
+             * Each decoder is responsible for decoding the children of a single intermediate chunk. A level can repeat
+             * an intermediate chunk, as a content that repeats its data does: its occurrences share one decoder, so
+             * their children are fetched once. Associated with each decoder there are the child references required
+             * by its occurrences, the ones a fetch without strategy reads.
              */
             Dictionary<SwarmReference, SwarmDecodedCacBase> decodedChunksMap = [];
             List<Task> fetchAndRecoverTasks = [];
             List<SwarmReference> fetchParentReferences = []; //the intermediate chunk each fetch task reads the children of
             List<SwarmReference> nextLevelReferences = [];
             Dictionary<SwarmReference, ulong> impliedSpanLengths = [];
-            List<ChunkParityDecoder> parityDecoders = [];
+            Dictionary<SwarmReference, (ChunkParityDecoder Decoder, HashSet<SwarmReference> RequiredChildReferences)> parityDecoders = [];
 
             // Iterate on all levels from root to data chunks. Terminate when no chunks remain.
             for (var levelIndex = 0;; levelIndex++)
@@ -339,24 +340,26 @@ namespace Etherna.SwarmSdk.Chunks
                         requiredChildReferences.Concat(referencesToCache).All(r => levelsCache[levelIndex + 1].ContainsKey(r)))
                         continue;
                     
-                    // Run fetch and recover with parity asynchronously.
-                    var decoder = new ChunkParityDecoder(childReferences, ChunkStore);
-                    if (RedundancyStrategy == RedundancyStrategy.None)
-                    {
-                        fetchAndRecoverTasks.Add(decoder.FetchWithoutStrategyAsync(
-                            requiredChildReferences,
-                            cancellationToken: cancellationToken));
-                    }
+                    // Assign the chunk to the decoder of its reference, shared with the occurrences already met.
+                    if (parityDecoders.TryGetValue(intermediateChunk.Reference, out var parityDecoder))
+                        parityDecoder.RequiredChildReferences.UnionWith(requiredChildReferences);
                     else
-                    {
-                        fetchAndRecoverTasks.Add(decoder.FetchAndRecoverAsync(
+                        parityDecoders[intermediateChunk.Reference] =
+                            (new ChunkParityDecoder(childReferences, ChunkStore), [.. requiredChildReferences]);
+                }
+
+                // Run fetch and recover with parity asynchronously, one task for each decoder.
+                foreach (var (parentReference, (decoder, requiredChildReferences)) in parityDecoders)
+                {
+                    fetchAndRecoverTasks.Add(RedundancyStrategy == RedundancyStrategy.None ?
+                        decoder.FetchWithoutStrategyAsync(
+                            requiredChildReferences.ToArray(),
+                            cancellationToken: cancellationToken) :
+                        decoder.FetchAndRecoverAsync(
                             RedundancyStrategy,
                             RedundancyStrategyFallback,
                             cancellationToken: cancellationToken));
-                    }
-
-                    parityDecoders.Add(decoder);
-                    fetchParentReferences.Add(intermediateChunk.Reference);
+                    fetchParentReferences.Add(parentReference);
                 }
 
                 // Wait all "fetch and recover" tasks for this level. The children a decoder couldn't obtain are reported
@@ -385,7 +388,8 @@ namespace Etherna.SwarmSdk.Chunks
                 }
 
                 // Get and decode CACs from parity decoders. A chunk the level repeats is decoded once.
-                foreach (var decodedChunk in parityDecoders
+                foreach (var decodedChunk in parityDecoders.Values
+                             .Select(p => p.Decoder)
                              .SelectMany(decoder => decoder.ShardReferences
                                  .TakeWhile(s => !s.IsParity)
                                  .Select(s => (Decoder: decoder, s.Reference)))
