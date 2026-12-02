@@ -14,6 +14,7 @@
 
 using Etherna.SwarmSdk.Models;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -31,7 +32,8 @@ namespace Etherna.SwarmSdk.Stores
         public Task<IReadOnlyDictionary<SwarmHash, SwarmChunk?>> GetAsync(
             IEnumerable<SwarmHash> hashes, int? canReturnAfterFailed = null, int? canReturnAfterSucceeded = null,
             CancellationToken cancellationToken = default) =>
-            throw new KeyNotFoundException("Can't get chunks from fake chunk store");
+            Task.FromResult<IReadOnlyDictionary<SwarmHash, SwarmChunk?>>(
+                hashes.Distinct().ToDictionary(hash => hash, _ => (SwarmChunk?)null));
 
         public Task<bool> HasChunkAsync(SwarmHash hash, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);

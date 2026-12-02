@@ -39,7 +39,7 @@ namespace Etherna.SwarmSdk.Stores
         // Tests.
         /// <summary>
         /// The two failures of a missing chunk asked twice are one: the threshold of one more failure lets the read
-        /// go on to the chunk asked after them
+        /// go on to the chunk asked after them. The missing chunk is a key, with a null value
         /// </summary>
         [Fact]
         public async Task GetManyCountsARepeatedHashOnceTowardTheThresholds()
@@ -54,8 +54,38 @@ namespace Etherna.SwarmSdk.Stores
             var results = await chunkStore.GetAsync([missingHash, missingHash, chunk.Hash], canReturnAfterFailed: 2);
 
             // Assert.
-            Assert.Equal(chunk.Hash, Assert.Single(results).Key);
+            Assert.Equal(2, results.Count);
+            Assert.Null(results[missingHash]);
+            Assert.Equal(chunk.Hash, results[chunk.Hash]?.Hash);
             Assert.Equal(1, chunkStore.Reads[missingHash]);
+        }
+
+        /// <summary>
+        /// The read of the first chunk pends, the two after it are found: the threshold of two chunks found returns, the
+        /// pending read is cancelled, and its chunk is a key, with a null value
+        /// </summary>
+        [Fact]
+        public async Task GetManyCancelsTheReadsLeftWhenItReturnsAtAThreshold()
+        {
+            // Setup.
+            var innerChunkStore = new MemoryChunkStore();
+            var firstChunk = SwarmCac.BuildFromData("1111111111111111111111111111111111111111111111111111111111111111", Encoding.UTF8.GetBytes("first"));
+            var secondChunk = SwarmCac.BuildFromData("2222222222222222222222222222222222222222222222222222222222222222", Encoding.UTF8.GetBytes("second"));
+            await innerChunkStore.AddAsync(firstChunk);
+            await innerChunkStore.AddAsync(secondChunk);
+            SwarmHash pendingHash = "4444444444444444444444444444444444444444444444444444444444444444";
+            var chunkStore = new PendingReadChunkStore(innerChunkStore, (hash, _) => hash == pendingHash);
+
+            // Run.
+            var results = await chunkStore.GetAsync(
+                [pendingHash, firstChunk.Hash, secondChunk.Hash], canReturnAfterSucceeded: 2);
+
+            // Assert.
+            Assert.Equal(3, results.Count);
+            Assert.Null(results[pendingHash]);
+            Assert.Equal(firstChunk.Hash, results[firstChunk.Hash]?.Hash);
+            Assert.Equal(secondChunk.Hash, results[secondChunk.Hash]?.Hash);
+            await chunkStore.PendingReadCancelled.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
         [Fact]

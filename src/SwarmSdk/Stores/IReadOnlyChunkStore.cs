@@ -39,7 +39,8 @@ namespace Etherna.SwarmSdk.Stores
         /// <param name="canReturnAfterFailed">If set, the function can return after has failed this number of distinct chunks</param>
         /// <param name="canReturnAfterSucceeded">If set, the function can return after has found this number of distinct chunks</param>
         /// <param name="cancellationToken">Cancellation token</param>
-        /// <returns>A dictionary listing searched chunks by their hashes. A value is null when the chunk is not found</returns>
+        /// <returns>A dictionary with every distinct hash asked as a key. A value is null when the chunk is not found, or
+        /// was not read because the call returned at a threshold</returns>
         Task<IReadOnlyDictionary<SwarmHash, SwarmChunk?>> GetAsync(
             IEnumerable<SwarmHash> hashes,
             int? canReturnAfterFailed = null,

@@ -36,32 +36,46 @@ namespace Etherna.SwarmSdk.Stores
         {
             ArgumentNullException.ThrowIfNull(hashes);
             
+            //a hash asked more than once is fetched once, and counts once toward the thresholds. Every hash is a key, null
+            //until its chunk is found
+            Dictionary<SwarmHash, SwarmChunk?> results = [];
+            foreach (var hash in hashes)
+                results.TryAdd(hash, null);
+
             //cancel all pendent load tasks when returning before all of them are completed
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-            //a hash asked more than once is fetched once, and counts once toward the thresholds
-            var tasks = hashes.Distinct().Select(async hash =>
+            var tasks = results.Keys.Select(async hash =>
             {
-                try { return await GetAsync(hash, cts.Token).ConfigureAwait(false); }
-                catch (KeyNotFoundException) { return null; }
+                try { return (Hash: hash, Chunk: (SwarmChunk?)await GetAsync(hash, cts.Token).ConfigureAwait(false)); }
+                catch (KeyNotFoundException) { return (Hash: hash, Chunk: null); }
             }).ToList();
 
-            Dictionary<SwarmHash, SwarmChunk?> results = [];
             var failedChunks = 0;
-            while (tasks.Count > 0)
+            var succeededChunks = 0;
+            try
             {
-                var completedTask = await Task.WhenAny(tasks).ConfigureAwait(false);
-                tasks.Remove(completedTask);
-                
-                var chunkResult = await completedTask.ConfigureAwait(false);
-                if (chunkResult != null)
-                    results.Add(chunkResult.Hash, chunkResult);
-                else
-                    failedChunks++;
+                while (tasks.Count > 0)
+                {
+                    var completedTask = await Task.WhenAny(tasks).ConfigureAwait(false);
+                    tasks.Remove(completedTask);
 
-                if (canReturnAfterSucceeded <= results.Count ||
-                    canReturnAfterFailed <= failedChunks)
-                    break;
+                    var (hash, chunk) = await completedTask.ConfigureAwait(false);
+                    if (chunk != null)
+                    {
+                        results[hash] = chunk;
+                        succeededChunks++;
+                    }
+                    else
+                        failedChunks++;
+
+                    if (canReturnAfterSucceeded <= succeededChunks ||
+                        canReturnAfterFailed <= failedChunks)
+                        break;
+                }
+            }
+            finally
+            {
+                await cts.CancelAsync().ConfigureAwait(false);
             }
             return results;
         }
