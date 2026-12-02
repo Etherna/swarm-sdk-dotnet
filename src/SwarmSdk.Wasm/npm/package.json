@@ -1,0 +1,46 @@
+{
+  "name": "@etherna/swarm-sdk-wasm",
+  "version": "0.0.0",
+  "description": "SwarmSDK compiled to WebAssembly: chunking, erasure coding, encryption, postage stamping, manifests, feeds and verified downloads for Ethereum Swarm, client side, in the browser and in Node",
+  "keywords": [
+    "swarm",
+    "ethswarm",
+    "bee",
+    "bmt",
+    "erasure-coding",
+    "postage-stamp",
+    "mantaray",
+    "webassembly"
+  ],
+  "homepage": "https://github.com/Etherna/swarm-sdk-dotnet",
+  "bugs": "https://github.com/Etherna/swarm-sdk-dotnet/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Etherna/swarm-sdk-dotnet.git",
+    "directory": "src/SwarmSdk.Wasm"
+  },
+  "license": "LGPL-3.0-or-later",
+  "author": "Etherna SA",
+  "type": "module",
+  "main": "./swarm-sdk.js",
+  "types": "./swarm-sdk.d.ts",
+  "exports": {
+    ".": {
+      "types": "./swarm-sdk.d.ts",
+      "default": "./swarm-sdk.js"
+    },
+    "./_framework/*": "./_framework/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "swarm-sdk.js",
+    "swarm-sdk.d.ts",
+    "_framework/",
+    "COPYING",
+    "COPYING.LESSER"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  }
+}
