@@ -68,7 +68,7 @@ namespace Etherna.SwarmSdk.Stores
                 else
                     missedHashes.Add(hash);
 
-            // Get from store only missing chunks.
+            // Get from store only missing chunks. A chunk not read, when the cache reaches the threshold, is null.
             if (missedHashes.Count != 0 &&
                 (!canReturnAfterSucceeded.HasValue || canReturnAfterSucceeded > results.Count))
             {
@@ -80,6 +80,8 @@ namespace Etherna.SwarmSdk.Stores
                 foreach (var result in storeResults)
                     results.Add(result.Key, result.Value);
             }
+            foreach (var hash in missedHashes)
+                results.TryAdd(hash, null);
 
             // Report chunks to cache, if required.
             foreach (var result in results.Where(r => r.Value != null))

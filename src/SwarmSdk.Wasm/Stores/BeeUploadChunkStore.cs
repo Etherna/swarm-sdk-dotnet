@@ -17,6 +17,7 @@ using Etherna.SwarmSdk.Stores;
 using Etherna.SwarmSdk.Wasm.Postage;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -79,7 +80,8 @@ namespace Etherna.SwarmSdk.Wasm.Stores
             int? canReturnAfterFailed = null,
             int? canReturnAfterSucceeded = null,
             CancellationToken cancellationToken = default) =>
-            throw new KeyNotFoundException("Can't get chunks from an upload chunk store");
+            Task.FromResult<IReadOnlyDictionary<SwarmHash, SwarmChunk?>>(
+                hashes.Distinct().ToDictionary(hash => hash, _ => (SwarmChunk?)null));
 
         public Task<bool> HasChunkAsync(SwarmHash hash, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);

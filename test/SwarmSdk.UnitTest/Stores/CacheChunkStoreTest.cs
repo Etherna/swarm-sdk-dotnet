@@ -48,6 +48,31 @@ namespace Etherna.SwarmSdk.Stores
             Assert.Equal(1, sourceChunkStore.Reads[sourceChunk.Hash]);
         }
 
+        /// <summary>
+        /// The cache holds as many chunks as the threshold asks: the source store is not read, and the chunk asked and
+        /// not read is a key anyway
+        /// </summary>
+        [Fact]
+        public async Task GetManyAnswersNullForAChunkNotReadWhenTheCacheReachesTheThreshold()
+        {
+            // Setup.
+            var sourceChunkStore = new ReadCountingChunkStore();
+            var chunkStore = new CacheChunkStore(sourceChunkStore);
+            var cachedChunk = SwarmCac.BuildFromData("5555555555555555555555555555555555555555555555555555555555555555", Encoding.UTF8.GetBytes("cached"));
+            var sourceChunk = SwarmCac.BuildFromData("6666666666666666666666666666666666666666666666666666666666666666", Encoding.UTF8.GetBytes("source"));
+            await chunkStore.AddAsync(cachedChunk);
+            await sourceChunkStore.AddAsync(sourceChunk);
+
+            // Run.
+            var results = await chunkStore.GetAsync([cachedChunk.Hash, sourceChunk.Hash], canReturnAfterSucceeded: 1);
+
+            // Assert.
+            Assert.Equal(2, results.Count);
+            Assert.Same(cachedChunk, results[cachedChunk.Hash]);
+            Assert.Null(results[sourceChunk.Hash]);
+            Assert.Empty(sourceChunkStore.Reads);
+        }
+
         [Fact]
         public async Task GetNodeOverlaysAnswersTheOnesOfTheSourceStore()
         {

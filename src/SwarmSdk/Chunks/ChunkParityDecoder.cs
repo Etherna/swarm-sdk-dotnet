@@ -203,9 +203,7 @@ namespace Etherna.SwarmSdk.Chunks
             var missingChunks = false;
             foreach (var hash in hashesToQuery)
             {
-                if (!results.TryGetValue(hash, out var chunk))
-                    missingChunks = true;
-
+                var chunk = results[hash];
                 if (chunk != null)
                     StoreFetchedChunk(hash, chunk);
                 else

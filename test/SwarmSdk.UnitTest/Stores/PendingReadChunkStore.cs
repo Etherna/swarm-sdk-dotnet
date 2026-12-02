@@ -29,11 +29,14 @@ namespace Etherna.SwarmSdk.Stores
         : ReadOnlyChunkStoreBase
     {
         // Fields.
+        private readonly TaskCompletionSource pendingReadCancelled =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource pendingReadStarted =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int reads;
 
         // Properties.
+        public Task PendingReadCancelled => pendingReadCancelled.Task;
         public Task PendingReadStarted => pendingReadStarted.Task;
         public int Reads => Volatile.Read(ref reads);
 
@@ -43,7 +46,15 @@ namespace Etherna.SwarmSdk.Stores
             if (isPendingRead(hash, Interlocked.Increment(ref reads)))
             {
                 pendingReadStarted.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    pendingReadCancelled.TrySetResult();
+                    throw;
+                }
             }
             return await innerChunkStore.GetAsync(hash, cancellationToken);
         }
