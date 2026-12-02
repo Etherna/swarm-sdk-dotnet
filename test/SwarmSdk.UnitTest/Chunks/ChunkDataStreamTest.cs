@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.SwarmSdk.Exceptions;
+using Etherna.SwarmSdk.Extensions;
 using Etherna.SwarmSdk.Hashing;
 using Etherna.SwarmSdk.Hashing.Pipeline;
 using Etherna.SwarmSdk.Hashing.Postage;
@@ -475,6 +476,48 @@ namespace Etherna.SwarmSdk.Chunks
             // Assert.
             Assert.Equal(data, readData);
             Assert.Equal(new byte[SwarmCac.DataSize], rangeRead);
+        }
+
+        /// <summary>
+        /// A content repeating four times the data of an intermediate chunk repeats that chunk four times under the
+        /// root: its occurrences share the read of their children, every chunk is read once. A read from inside the
+        /// first occurrence requires only its last children there, and all of them in the others
+        /// </summary>
+        [Theory]
+        [InlineData(RedundancyLevel.None, RedundancyStrategy.None)]
+        [InlineData(RedundancyLevel.None, RedundancyStrategy.Data)]
+        [InlineData(RedundancyLevel.Paranoid, RedundancyStrategy.Data)]
+        public async Task ReadReadsTheChildrenOfARepeatedIntermediateChunkOnce(
+            RedundancyLevel level, RedundancyStrategy strategy)
+        {
+            // Setup.
+            var dataChunksInIntermediateChunk = level == RedundancyLevel.None ?
+                SwarmCac.DataSize / SwarmHash.HashSize :
+                level.GetMaxDataShards(false);
+            var repeatedData = new byte[SwarmCac.DataSize * dataChunksInIntermediateChunk];
+            new Random(dataChunksInIntermediateChunk).NextBytes(repeatedData);
+            byte[] data = [.. repeatedData, .. repeatedData, .. repeatedData, .. repeatedData];
+            var chunkStore = new ReadCountingChunkStore();
+            SwarmReference rootReference;
+            using (var pipeline = HasherPipelineBuilder.BuildNewHasherPipeline(
+                       chunkStore, new FakePostageStamper(), level, false, 0, null))
+            {
+                await using var dataStream = new MemoryStream(data);
+                rootReference = await pipeline.HashDataAsync(dataStream);
+            }
+            var offset = repeatedData.Length / 2 + 5;
+
+            // Run.
+            await using var chunkDataStream = await ChunkDataStream.BuildNewAsync(
+                rootReference, chunkStore, level, strategy, false);
+            chunkDataStream.Seek(offset, SeekOrigin.Begin);
+            var readData = new byte[data.Length - offset];
+            await chunkDataStream.ReadExactlyAsync(readData); //a single read walks the tree once
+
+            // Assert.
+            Assert.Equal(data[offset..], readData);
+            Assert.Equal(dataChunksInIntermediateChunk + 2, chunkStore.Reads.Count); //the root and the intermediate chunk too
+            Assert.All(chunkStore.Reads.Values, reads => Assert.Equal(1, reads));
         }
 
         /// <summary>
