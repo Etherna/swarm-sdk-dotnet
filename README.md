@@ -59,12 +59,13 @@ data from Swarm, compute Swarm addresses, work with feeds and postage stamps, an
 
 ## Packages
 
-Two NuGet packages are published:
+Two NuGet packages are published, and an npm package of the SDK compiled to WebAssembly:
 
 | Package | Description | Depends on |
 | --- | --- | --- |
 | [**Etherna.SwarmSdk**](https://www.nuget.org/packages/Etherna.SwarmSdk/) | The Swarm SDK: value models, BMT hashing & signing, chunking pipeline, manifests, composable chunk stores, postage stamping and high-level services. No Bee node required. | — |
 | [**Etherna.SwarmSdk.Client**](https://www.nuget.org/packages/Etherna.SwarmSdk.Client/) | A client to connect to and operate a Bee node, built on top of `Etherna.SwarmSdk`. | `Etherna.SwarmSdk` |
+| [**@etherna/swarm-sdk-wasm**](https://www.npmjs.com/package/@etherna/swarm-sdk-wasm) | Both compiled to WebAssembly, with a JavaScript API and its TypeScript types, for the browser and Node. Compared with the JavaScript libraries for Swarm in its [README](src/SwarmSdk.Wasm/npm/README.md). | — |
 
 ## Installation
 
@@ -167,7 +168,7 @@ Coding conventions and architecture notes live in [AGENTS.md](AGENTS.md).
 src/
   SwarmSdk         the SDK — models, hashing/signing, chunking, manifests, stores, postage, services
   SwarmSdk.Client  SwarmClient over the Bee node HTTP API (→ SwarmSdk)
-  SwarmSdk.Wasm    WebAssembly host exposing SDK utilities to JS (not packaged, → SwarmSdk)
+  SwarmSdk.Wasm    WebAssembly host exposing the SDK to JS, the npm package (→ SwarmSdk, SwarmSdk.Client)
 test/
   SwarmSdk.UnitTest   xUnit + Moq unit tests
 tools/                NSwag client generation from the Bee OpenAPI spec (see tools/README.md)
@@ -182,6 +183,8 @@ You can get the latest public releases from the [NuGet.org feed](https://www.nug
 
 If you'd like to work with the latest internal releases, you can use our
 [Etherna NuGet feed](https://nuget.etherna.io/v3/index.json) (NuGet V3).
+
+The npm package is on [npm](https://www.npmjs.com/package/@etherna/swarm-sdk-wasm), with the releases only.
 
 ## Contributing
 

@@ -33,6 +33,11 @@
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
+  <!-- The npm package is laid out from a publish by npm/pack.mjs: its package.json is not content of the host. -->
+  <ItemGroup>
+    <Content Remove="npm\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\SwarmSdk.Client\SwarmSdk.Client.csproj" />
     <ProjectReference Include="..\SwarmSdk\SwarmSdk.csproj" />
