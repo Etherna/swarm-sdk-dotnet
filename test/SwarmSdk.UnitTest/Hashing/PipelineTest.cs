@@ -527,6 +527,57 @@ namespace Etherna.SwarmSdk.Hashing
         
         // Tests.
         /// <summary>
+        /// One chunk at a time, the chunks run on the thread that feeds them, not on the thread pool: a single threaded
+        /// runtime pays a hop to the pool with a timer
+        /// </summary>
+        [Fact]
+        public void AtAChunkConcurrencyOfOneTheChunksRunOnTheThreadOfTheFeed()
+        {
+            // Setup.
+            var data = new byte[SwarmCac.DataSize * 3];
+            new Random(0).NextBytes(data);
+            var writesOnThePool = new ConcurrentQueue<bool>();
+            var chunkStoreMock = new Mock<IChunkStore>();
+            chunkStoreMock
+                .Setup(s => s.AddAsync(It.IsAny<SwarmChunk>(), It.IsAny<CancellationToken>()))
+                .Returns<SwarmChunk, CancellationToken>((_, _) =>
+                {
+                    writesOnThePool.Enqueue(Thread.CurrentThread.IsThreadPoolThread);
+                    return Task.FromResult(true);
+                });
+            using var pipeline = HasherPipelineBuilder.BuildNewHasherPipeline(
+                chunkStoreMock.Object,
+                new FakePostageStamper(),
+                RedundancyLevel.None,
+                false,
+                0,
+                1);
+
+            // Run.
+            //from a thread out of the pool
+            Exception? failure = null;
+            var feed = new Thread(() =>
+            {
+                try
+                {
+                    pipeline.HashDataAsync(data).GetAwaiter().GetResult();
+                }
+                catch (Exception e)
+                {
+                    failure = e;
+                }
+            });
+            feed.Start();
+            feed.Join();
+
+            // Assert.
+            Assert.Null(failure);
+            //the three data chunks and their root
+            Assert.Equal(4, writesOnThePool.Count);
+            Assert.All(writesOnThePool, Assert.False);
+        }
+
+        /// <summary>
         /// The parities of a full level are hashed and written in parallel: a cancellation among them waits for the
         /// writes already started
         /// </summary>
