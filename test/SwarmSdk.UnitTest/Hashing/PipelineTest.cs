@@ -971,5 +971,115 @@ namespace Etherna.SwarmSdk.Hashing
             foreach (var replicaChunk in replicaChunks)
                 Assert.Equal(rootChunk.Hash, replicaChunk.InnerChunk.Hash);
         }
+
+        /// <summary>
+        /// A content repeating its chunks: each address is stamped and written once, the first time the run
+        /// produces it, and the reference is the one of a run writing every occurrence
+        /// </summary>
+        [Theory]
+        [InlineData(RedundancyLevel.None, 1)]
+        [InlineData(RedundancyLevel.None, 16)]
+        [InlineData(RedundancyLevel.Medium, 1)]
+        [InlineData(RedundancyLevel.Medium, 16)]
+        [InlineData(RedundancyLevel.Paranoid, 1)]
+        [InlineData(RedundancyLevel.Paranoid, 16)]
+        public async Task RepeatedChunksAreStampedAndWrittenOnce(RedundancyLevel redundancyLevel, int chunkConcurrency)
+        {
+            // Setup.
+            var data = BuildRepeatingContent();
+
+            // Run.
+            var once = await HashCountingWritesAsync(data, redundancyLevel, chunkConcurrency, true);
+            var everyOccurrence = await HashCountingWritesAsync(data, redundancyLevel, chunkConcurrency, false);
+
+            // Assert.
+            Assert.Equal(everyOccurrence.Reference, once.Reference);
+            Assert.Equal(everyOccurrence.Writes.Keys.Order(), once.Writes.Keys.Order());
+            Assert.All(once.Writes.Values, count => Assert.Equal(1, count));
+            Assert.All(once.Stamps.Values, count => Assert.Equal(1, count));
+            Assert.Equal(once.Writes.Keys.Order(), once.Stamps.Keys.Order());
+        }
+
+        /// <summary>
+        /// An application can ask to write every occurrence of a repeated chunk, saving the memory of the
+        /// addresses written
+        /// </summary>
+        [Fact]
+        public async Task RepeatedChunksAreWrittenAtEveryOccurrenceWhenAsked()
+        {
+            // Setup.
+            var data = BuildRepeatingContent();
+
+            // Run.
+            var everyOccurrence = await HashCountingWritesAsync(data, RedundancyLevel.None, 1, false);
+
+            // Assert.
+            //the 384 data chunks of zeros, and the two intermediate chunks packing 128 of them each
+            Assert.Equal(384, everyOccurrence.Writes[ZeroChunkHash()]);
+            Assert.Equal(384, everyOccurrence.Stamps[ZeroChunkHash()]);
+            Assert.Equal([2, 384], everyOccurrence.Writes.Values.Where(count => count > 1).Order());
+        }
+
+        // Helpers.
+        /// <summary>
+        /// 64 random data chunks, then 384 data chunks of zeros: the second and the third intermediate chunks
+        /// pack 128 of them each, and repeat too. With redundancy, the parities of zeros are zeros.
+        /// </summary>
+        private static byte[] BuildRepeatingContent()
+        {
+            var data = new byte[SwarmCac.DataSize * 448];
+            new Random(0).NextBytes(data.AsSpan(0, SwarmCac.DataSize * 64));
+            return data;
+        }
+
+        private static async Task<(SwarmReference Reference, Dictionary<SwarmHash, int> Writes, Dictionary<SwarmHash, int> Stamps)>
+            HashCountingWritesAsync(
+                byte[] data,
+                RedundancyLevel redundancyLevel,
+                int chunkConcurrency,
+                bool writeRepeatedChunksOnce)
+        {
+            var writes = new ConcurrentBag<SwarmHash>();
+            var chunkStoreMock = new Mock<IChunkStore>();
+            chunkStoreMock
+                .Setup(s => s.AddAsync(It.IsAny<SwarmChunk>(), It.IsAny<CancellationToken>()))
+                .Returns<SwarmChunk, CancellationToken>((chunk, _) =>
+                {
+                    writes.Add(chunk.Hash);
+                    return Task.FromResult(true);
+                });
+
+            var stamps = new ConcurrentBag<SwarmHash>();
+            var fakeStamper = new FakePostageStamper();
+            var stamperMock = new Mock<IPostageStamper>();
+            stamperMock.Setup(s => s.Signer).Returns(fakeStamper.Signer);
+            stamperMock.Setup(s => s.StampIssuer).Returns(fakeStamper.StampIssuer);
+            stamperMock.Setup(s => s.StampStore).Returns(fakeStamper.StampStore);
+            stamperMock
+                .Setup(s => s.Stamp(It.IsAny<SwarmHash>()))
+                .Returns<SwarmHash>(hash =>
+                {
+                    stamps.Add(hash);
+                    return fakeStamper.Stamp(hash);
+                });
+
+            using var pipeline = HasherPipelineBuilder.BuildNewHasherPipeline(
+                chunkStoreMock.Object,
+                stamperMock.Object,
+                redundancyLevel,
+                false,
+                0,
+                chunkConcurrency,
+                writeRepeatedChunksOnce: writeRepeatedChunksOnce);
+            var reference = await pipeline.HashDataAsync(data);
+
+            return (
+                reference,
+                writes.GroupBy(h => h).ToDictionary(g => g.Key, g => g.Count()),
+                stamps.GroupBy(h => h).ToDictionary(g => g.Key, g => g.Count()));
+        }
+
+        private static SwarmHash ZeroChunkHash() =>
+            new SwarmChunkBmt().Hash(SwarmCac.LengthToSpan(SwarmCac.DataSize), new byte[SwarmCac.DataSize]);
     }
 }

@@ -33,9 +33,19 @@ namespace Etherna.SwarmSdk.Hashing.Pipeline
             bool isEncrypted,
             ushort compactLevel,
             int? chunkConcurrency,
-            bool readOnly = false)
+            bool readOnly = false,
+            bool writeRepeatedChunksOnce = true)
         {
             ArgumentNullException.ThrowIfNull(postageStamper);
+
+            /*
+             * A content can repeat its chunks (zeros, sparse or periodic data), and the parities can equal one of
+             * them: a run stamps and writes each address once, the first time it's produced, remembering the
+             * addresses written for as long as it lasts. An application that knows its contents never repeat a
+             * chunk can save that memory turning it off. The set is shared by the store writers of the data,
+             * intermediate and parity chunks.
+             */
+            var writtenChunkAddresses = writeRepeatedChunksOnce && !readOnly ? new WrittenChunkAddresses() : null;
 
             //build stages
             var chunkAggregatorStage = new ChunkAggregatorPipelineStage(
@@ -49,7 +59,8 @@ namespace Etherna.SwarmSdk.Hashing.Pipeline
                             chunkStore,
                             postageStamper,
                             null,
-                            readOnly)),
+                            readOnly,
+                            writtenChunkAddresses)),
                     Math.Max(chunkConcurrency ?? Environment.ProcessorCount, 1)),
                 new ChunkReplicator(
                     redundancyLevel,
@@ -63,14 +74,16 @@ namespace Etherna.SwarmSdk.Hashing.Pipeline
                         chunkStore,
                         postageStamper,
                         null,
-                        readOnly)),
+                        readOnly,
+                        writtenChunkAddresses)),
                 readOnly);
                 
             var storeWriterStage = new ChunkStoreWriterPipelineStage(
                 chunkStore,
                 postageStamper,
                 chunkAggregatorStage,
-                readOnly);
+                readOnly,
+                writtenChunkAddresses);
                 
             var bmtStage = new ChunkBmtPipelineStage(compactLevel, isEncrypted, storeWriterStage);
             

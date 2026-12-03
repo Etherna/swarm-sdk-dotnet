@@ -31,7 +31,7 @@ namespace Etherna.SwarmSdk.Services
         /// Count the chunks the hasher pipeline writes for a content, from its length, without hashing it: its data
         /// chunks, the intermediate chunks of its chunk tree, their parity chunks and, with redundancy, the replicas
         /// of the root chunk. The count assumes no chunk repeats another: chunks with equal content share one
-        /// address, and only hashing the content could tell them
+        /// address, written once, and only hashing the content could tell them
         /// </summary>
         /// <param name="dataLength">The length of the content in bytes</param>
         /// <param name="redundancyLevel">The redundancy level of the upload</param>

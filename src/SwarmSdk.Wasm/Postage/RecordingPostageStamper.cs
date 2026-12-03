@@ -32,7 +32,8 @@ namespace Etherna.SwarmSdk.Wasm.Postage
     internal sealed class RecordingPostageStamper(IPostageStamper stamper, bool keepStamps) : IPostageStamper
     {
         // Fields.
-        //a content can repeat a chunk: every stamp of an address is valid, the last one wins
+        //a pipeline run stamps an address once, but the runs of one write (the files and the manifest nodes) can
+        //stamp it again: every stamp of an address is valid, the last one wins
         private readonly ConcurrentDictionary<SwarmHash, PostageStamp> stamps = new();
 
         // Properties.

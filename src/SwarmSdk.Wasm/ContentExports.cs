@@ -30,7 +30,7 @@ namespace Etherna.SwarmSdk.Wasm
     /// Chunking and hashing of contents, exported to JavaScript as <c>Etherna.SwarmSdk.Wasm.ContentExports</c>.
     /// Nothing leaves the process: the references are computed locally, and the chunks are handed to the
     /// optional <c>onChunk</c> callback, with their hex address, full payload and postage stamp, for the caller
-    /// to upload.
+    /// to upload. A chunk the content repeats is handed once.
     /// </summary>
     /// <remarks>
     /// A redundancy level is the number of <see cref="Models.RedundancyLevel"/>: 0 none, 1 medium, 2 strong,
