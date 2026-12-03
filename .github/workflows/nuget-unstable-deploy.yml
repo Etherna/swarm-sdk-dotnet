@@ -33,10 +33,13 @@ jobs:
         run: dotnet build --configuration Release
       
       - name: Run tests
-        run: dotnet test --configuration Release
+        run: dotnet test --configuration Release --no-build
 
+      # BuildProjectReferences=false is the global property NuGet sets when a package asks the version of a project
+      # it references: with it the pack of SwarmSdk and that request are one build instance, so GitVersion runs once
+      # on its version file, instead of twice racing on it. It needs --no-build, where it changes nothing else.
       - name: Generate nuget package
-        run: dotnet pack --configuration Release -o nupkg
+        run: dotnet pack --configuration Release --no-build -p:BuildProjectReferences=false -o nupkg
 
       - name: Push packages
         run: dotnet nuget push './nupkg/*.nupkg' --api-key ${{secrets.NUGET_ETHERNA_APIKEY}} --source https://nuget.etherna.io/v3/index.json
