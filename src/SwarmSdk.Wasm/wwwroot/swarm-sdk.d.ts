@@ -41,7 +41,7 @@ export interface ContentOptions {
 }
 
 export interface HashOptions extends ContentOptions {
-    /** Receives every chunk, to store or upload it elsewhere. */
+    /** Receives every chunk, to store or upload it elsewhere: a chunk the content repeats, once. */
     onChunk?: (chunk: Chunk) => void;
 }
 

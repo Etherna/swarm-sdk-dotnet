@@ -50,8 +50,10 @@ assert.equal(
     await referenceOf(ContentExports.HashFileAsync(hello, 'text/plain', 'hello.txt', 0, false, 0, null, null, null)),
     '973e91247d90079d5f537fe49e2deac142ab0d4b0f10d34bc8fd9a637498d31d');
 
-//three levels of chunks, with redundancy writing parities and root replicas; the data chunks repeat each other
+//three levels of chunks, with redundancy writing parities and root replicas; the data chunks repeat each other,
+//and a repeated chunk is handed once: fewer chunks than the count of the length, which assumes none repeats
 const data = new Uint8Array(3 * 1024 * 1024 + 17).map((_, i) => (i * 31) & 255);
+const handedChunks = [];
 for (const [redundancyLevel, reference] of [
     [0, '8a0bb5d37242baeb262cac30da506c07008a50deb1e48f2cc02770eedfec736e'],
     [1, '45060bc4d35fc45b1f421f05b2415beefadbccbf31121129bd23b868ace99d2f'],
@@ -64,9 +66,20 @@ for (const [redundancyLevel, reference] of [
         (address, payload, stamp) => chunks.push([address, payload, stamp])));
     assert.equal(result.reference, reference);
     assert.equal(result.missedOptimisticHashing, 0);
-    assert.equal(chunks.length, ContentExports.CountContentChunks(data.length, redundancyLevel, false, 0));
+    assert.equal(new Set(chunks.map(([address]) => address)).size, chunks.length);
+    assert.ok(chunks.length < ContentExports.CountContentChunks(data.length, redundancyLevel, false, 0));
+    handedChunks[redundancyLevel] = chunks.length;
     assert.ok(chunks.some(([address, payload]) => address === reference && payload instanceof Uint8Array));
     assert.ok(chunks.every(([, , stamp]) => stamp === null));
+}
+
+//a content repeating no chunk hands as many chunks as the count of its length
+let seed = 1;
+const unique = new Uint8Array(1024 * 1024 + 17).map(() => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 24);
+for (const redundancyLevel of [0, 1, 2, 3, 4]) {
+    let count = 0;
+    await ContentExports.HashBytesAsync(unique, redundancyLevel, false, 0, null, null, () => count++);
+    assert.equal(count, ContentExports.CountContentChunks(unique.length, redundancyLevel, false, 0));
 }
 
 const encrypted = await referenceOf(ContentExports.HashBytesAsync(hello, 0, true, 0, null, null, null));
@@ -158,7 +171,7 @@ assert.equal(
     await referenceOf(ContentExports.HashBytesAsync(data, 1, false, 0, stamper, null,
         (address, payload, stamp) => stampedChunks.push([address, stamp]))),
     '45060bc4d35fc45b1f421f05b2415beefadbccbf31121129bd23b868ace99d2f');
-assert.equal(stampedChunks.length, ContentExports.CountContentChunks(data.length, 1, false, 0));
+assert.equal(stampedChunks.length, handedChunks[1]);
 for (const [address, stamp] of stampedChunks)
     checkStamp(stamp, address);
 
@@ -181,7 +194,7 @@ try {
     assert.equal(
         await referenceOf(UploadExports.UploadBytesAsync(beeUrl, data, 1, false, 0, batchId, null, null, null)),
         '45060bc4d35fc45b1f421f05b2415beefadbccbf31121129bd23b868ace99d2f');
-    assert.equal(requests.length, ContentExports.CountContentChunks(data.length, 1, false, 0));
+    assert.equal(requests.length, handedChunks[1]);
     assert.ok(requests.every(r => r.method === 'POST' && r.headers['swarm-postage-batch-id'] === batchId));
     assert.equal(requests.filter(r => r.url.startsWith('/soc/')).length, 2);
     assert.equal(requests.filter(r => r.url === '/chunks').length, requests.length - 2);

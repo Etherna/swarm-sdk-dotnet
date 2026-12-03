@@ -25,7 +25,8 @@ namespace Etherna.SwarmSdk.Hashing.Pipeline
         IChunkStore chunkStore,
         IPostageStamper postageStamper,
         IHasherPipelineStage? nextStage,
-        bool readOnly)
+        bool readOnly,
+        WrittenChunkAddresses? writtenChunkAddresses)
         : IHasherPipelineStage
     {
         // Dispose.
@@ -44,7 +45,9 @@ namespace Etherna.SwarmSdk.Hashing.Pipeline
             ArgumentNullException.ThrowIfNull(args);
             if (args.Reference is null) throw new InvalidOperationException();
 
-            if (!readOnly)
+            //a chunk the run has already written is stamped and written once: its next occurrences only go on
+            if (!readOnly &&
+                (writtenChunkAddresses is null || writtenChunkAddresses.TryAdd(args.Reference.Value.Hash)))
             {
                 // Stamp chunk and store stamp.
                 postageStamper.Stamp(args.Reference.Value.Hash);
