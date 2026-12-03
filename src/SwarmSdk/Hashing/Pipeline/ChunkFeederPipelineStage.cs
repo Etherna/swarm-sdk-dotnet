@@ -33,6 +33,7 @@ namespace Etherna.SwarmSdk.Hashing.Pipeline
         // Fields.
         private readonly SemaphoreSlim chunkConcurrencySemaphore;
         private readonly ConcurrentQueue<(SemaphoreSlim Semaphore, SwarmChunkBmt SwarmChunkBmt)> chunkResourcesPool;
+        private readonly bool isSequential;
         private readonly IHasherPipelineStage nextStage;
         private readonly List<Task> nextStageTasks = new();
         
@@ -50,6 +51,7 @@ namespace Etherna.SwarmSdk.Hashing.Pipeline
             chunkConcurrency ??= Environment.ProcessorCount;
             
             this.nextStage = nextStage;
+            isSequential = chunkConcurrency == 1;
             chunkConcurrencySemaphore = new(chunkConcurrency.Value, chunkConcurrency.Value);
             chunkResourcesPool = new ConcurrentQueue<(SemaphoreSlim Semaphore, SwarmChunkBmt SwarmChunkBmt)>();
             
@@ -166,25 +168,31 @@ namespace Etherna.SwarmSdk.Hashing.Pipeline
                             cancellationToken: cancellationToken);
                     
                         //run task
-                        nextStageTasks.Add(
-                            Task.Run(async () =>
+                        async Task FeedChunkAsync()
+                        {
+                            try
                             {
-                                try
-                                {
-                                    await nextStage.FeedAsync(feedArgs).ConfigureAwait(false);
-                                }
-                                finally
-                                {
-                                    //release and restore chunk semaphore in pool
-                                    chunkResources.Semaphore.Release();
-                                    chunkResourcesPool.Enqueue(chunkResources);
-                                
-                                    //release task for next chunk
-                                    chunkConcurrencySemaphore.Release();
-                                }
-                            },
+                                await nextStage.FeedAsync(feedArgs).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                //release and restore chunk semaphore in pool
+                                chunkResources.Semaphore.Release();
+                                chunkResourcesPool.Enqueue(chunkResources);
+
+                                //release task for next chunk
+                                chunkConcurrencySemaphore.Release();
+                            }
+                        }
+                        /*
+                         * One chunk at a time gains nothing from the thread pool: the chunk runs here, until its
+                         * first await that doesn't complete. It saves a hop to the pool per pipeline, which a
+                         * single threaded runtime pays with a timer (WebAssembly: a setTimeout, 1 ms on Node).
+                         */
+                        nextStageTasks.Add(isSequential
+                            ? FeedChunkAsync()
                             //not cancellable: a task that doesn't start never releases the resources taken for it
-                            CancellationToken.None));
+                            : Task.Run(FeedChunkAsync, CancellationToken.None));
                     
                         //set current chunk semaphore as prev for next chunk
                         prevChunkSemaphore = chunkResources.Semaphore;
