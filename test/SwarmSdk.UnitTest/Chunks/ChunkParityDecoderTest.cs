@@ -566,6 +566,80 @@ namespace Etherna.SwarmSdk.Chunks
         }
 
         /// <summary>
+        /// The Data strategy fails on the third data chunk while the reads of the first two still run: they go on into
+        /// the Race strategy, which asks only the parities, and are cancelled once the parities obtain the data shards
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksLetsTheReadsOfAFailedStrategyGoOnIntoTheNext()
+        {
+            // Setup.
+            var cancelledReads = 0;
+            var readsCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var chunkStore = new GatedReadChunkStore(
+                await BuildChunkStoreWithChunksAsync(0, 1, 3, 4, 5),
+                async (hash, cancellationToken) =>
+                {
+                    if (hash != references[0].Reference.Hash && hash != references[1].Reference.Hash)
+                        return;
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        if (Interlocked.Increment(ref cancelledReads) == 2)
+                            readsCancelled.TrySetResult();
+                        throw;
+                    }
+                });
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(
+                RedundancyStrategy.Data, true, customFetchTimeout: TimeSpan.FromMinutes(5));
+
+            // Assert.
+            Assert.True(result);
+            Assert.Equal(references.Select(r => r.Reference.Hash).Order(), chunkStore.Reads.Keys.Order());
+            Assert.All(chunkStore.Reads.Values, reads => Assert.Equal(1, reads));
+            await readsCancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        /// <summary>
+        /// The Data strategy fails on the third data chunk while the reads of the first two still run, and the Race
+        /// strategy obtains one parity only: it waits for those reads, which answer once it has asked its own, and
+        /// recovers the data shards with them, without asking those chunks again
+        /// </summary>
+        [Fact]
+        public async Task FetchChunksWaitsForTheReadsOfAFailedStrategyInTheNext()
+        {
+            // Setup.
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var chunkStore = new GatedReadChunkStore(
+                await BuildChunkStoreWithChunksAsync(0, 1, 3),
+                (hash, cancellationToken) =>
+                {
+                    if (hash == references[5].Reference.Hash)
+                        release.TrySetResult();
+                    return hash == references[0].Reference.Hash || hash == references[1].Reference.Hash
+                        ? release.Task.WaitAsync(cancellationToken)
+                        : Task.CompletedTask;
+                });
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(
+                RedundancyStrategy.Data, true, customFetchTimeout: TimeSpan.FromMinutes(5));
+
+            // Assert.
+            Assert.True(result);
+            Assert.True(decoder.HasChunk(references[0].Reference.Hash));
+            Assert.True(decoder.HasChunk(references[1].Reference.Hash));
+            Assert.Equal(references.Select(r => r.Reference.Hash).Order(), chunkStore.Reads.Keys.Order());
+            Assert.All(chunkStore.Reads.Values, reads => Assert.Equal(1, reads));
+        }
+
+        /// <summary>
         /// Without fallback, the read that doesn't answer in time fails the Data strategy, and is reported as a shard not
         /// obtained
         /// </summary>
@@ -658,6 +732,41 @@ namespace Etherna.SwarmSdk.Chunks
             Assert.True(result);
             Assert.Equal(3, chunkStore.Reads.Count);
             Assert.Contains(references[5].Reference.Hash, chunkStore.Reads.Keys);
+        }
+
+        /// <summary>
+        /// The Data strategy fails on the third data chunk while the reads of the first two still run: the Prox strategy
+        /// counts the shards they can fill, and asks only the parity nearest to the node for the shard left
+        /// </summary>
+        [Fact]
+        public async Task ProxAsksOnlyTheShardsTheReadsOfTheStrategyBeforeLeaveMissing()
+        {
+            // Setup.
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var chunkStore = new NodeOverlayChunkStore(
+                new GatedReadChunkStore(
+                    await BuildChunkStoreWithChunksAsync(0, 1, 3, 4, 5),
+                    (hash, cancellationToken) =>
+                    {
+                        if (hash == references[4].Reference.Hash)
+                            release.TrySetResult();
+                        return hash == references[0].Reference.Hash || hash == references[1].Reference.Hash
+                            ? release.Task.WaitAsync(cancellationToken)
+                            : Task.CompletedTask;
+                    }),
+                new SwarmOverlayAddress(references[4].Reference.Hash.ToString()));
+            var decoder = new ChunkParityDecoder(references, chunkStore);
+
+            // Run.
+            var result = await decoder.TryFetchChunksAsync(
+                RedundancyStrategy.Data, true, customFetchTimeout: TimeSpan.FromMinutes(5));
+
+            // Assert.
+            Assert.True(result);
+            Assert.Equal(
+                new[] { 0, 1, 2, 4 }.Select(i => references[i].Reference.Hash).Order(),
+                chunkStore.Reads.Keys.Order());
+            Assert.All(chunkStore.Reads.Values, reads => Assert.Equal(1, reads));
         }
 
         /// <summary>
