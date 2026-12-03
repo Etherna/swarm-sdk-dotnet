@@ -156,19 +156,34 @@ namespace Etherna.SwarmSdk.Chunks
             var fetchResults = shardsBuffer.Select(b => (bool?)(b != null! ? true : null)).ToArray();
 
             // Run redundancy strategies.
+            /*
+             * The reads a strategy leaves running when it fails go on into the next one, which waits for them instead
+             * of asking their chunks again, as in bee. They are cancelled when the fetch ends.
+             */
             var succeeded = false;
-            for (int s = (int)firstStrategy; !succeeded && s <= (int)RedundancyStrategy.Race; s++)
+            var pendingFetches = new PendingFetches();
+            using var fetchesCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            try
             {
-                var strategy = (RedundancyStrategy)s;
+                for (int s = (int)firstStrategy; !succeeded && s <= (int)RedundancyStrategy.Race; s++)
+                {
+                    var strategy = (RedundancyStrategy)s;
 
-                succeeded = await TryRunStrategyAsync(
-                    strategy,
-                    fetchResults,
-                    customFetchTimeout,
-                    forceFetchAllChunks,
-                    cancellationToken).ConfigureAwait(false);
-                if (!strategyFallback)
-                    break;
+                    succeeded = await TryRunStrategyAsync(
+                        strategy,
+                        fetchResults,
+                        pendingFetches,
+                        customFetchTimeout,
+                        forceFetchAllChunks,
+                        fetchesCts.Token,
+                        cancellationToken).ConfigureAwait(false);
+                    if (!strategyFallback)
+                        break;
+                }
+            }
+            finally
+            {
+                await fetchesCts.CancelAsync().ConfigureAwait(false);
             }
 
             if (!succeeded)
@@ -474,19 +489,23 @@ namespace Etherna.SwarmSdk.Chunks
 
         /// <summary>
         /// The hashes of the shards not tried yet nearest to the nodes, data or parity, as many as it takes to fill the
-        /// shards the data shards miss. A shard is as near as the node nearest to it, and a repeated chunk fills every
-        /// shard it is in
+        /// shards the data shards miss, past the ones the reads still running can fill. A shard is as near as the node
+        /// nearest to it, and a repeated chunk fills every shard it is in
         /// </summary>
         private SwarmHash[] SelectNearestShardHashes(
             bool?[] fetchResults,
+            PendingFetches pendingFetches,
             IReadOnlyCollection<SwarmOverlayAddress> nodeOverlays)
         {
-            var shardsToFill = dataShardsAmount - fetchResults.Count(r => r == true);
+            //the reads of the strategies before still running can fill their shards
+            var shardsToFill = dataShardsAmount - fetchResults.Count(r => r == true) -
+                               pendingFetches.Hashes.Sum(h => hashIndexesMap[h].Count(i => fetchResults[i] == null));
             var selectedHashes = new List<SwarmHash>();
             foreach (var hash in _shardReferences
                          .Where((_, i) => fetchResults[i] == null)
                          .Select(r => r.Reference.Hash)
                          .Distinct()
+                         .Where(h => !pendingFetches.Hashes.Contains(h))
                          .OrderBy(h => GetDistanceFromNearestNode(h, nodeOverlays), DistanceComparer))
             {
                 if (shardsToFill <= 0)
@@ -529,8 +548,10 @@ namespace Etherna.SwarmSdk.Chunks
         private async Task<bool> TryRunStrategyAsync(
             RedundancyStrategy strategy,
             bool?[] fetchResults,
+            PendingFetches pendingFetches,
             TimeSpan? customFetchTimeout,
             bool forceFetchAllChunks,
+            CancellationToken fetchesCancellationToken,
             CancellationToken cancellationToken)
         {
             // Define allowed errors and hashes to query, based on strategy.
@@ -555,7 +576,7 @@ namespace Etherna.SwarmSdk.Chunks
                     if (nodeOverlays.Count == 0)
                         return false;
                     allowedErrors = fetchResults.Count(r => r == false); //no failure more than the strategies before
-                    hashesToQuery = SelectNearestShardHashes(fetchResults, nodeOverlays);
+                    hashesToQuery = SelectNearestShardHashes(fetchResults, pendingFetches, nodeOverlays);
                     break;
 
                 case RedundancyStrategy.Race:
@@ -582,7 +603,8 @@ namespace Etherna.SwarmSdk.Chunks
                     case false: failedFetches++; break;
                 }
             }
-            if (hashesToQuery.Length == 0)
+            hashesToQuery = hashesToQuery.Distinct().Where(h => !pendingFetches.Hashes.Contains(h)).ToArray();
+            if (hashesToQuery.Length == 0 && pendingFetches.Tasks.Count == 0)
                 return succeededFetches >= dataShardsAmount;
             if (succeededFetches >= dataShardsAmount)
                 return true;
@@ -590,52 +612,70 @@ namespace Etherna.SwarmSdk.Chunks
                 return false;
 
             // Run chunks query. A repeated chunk is asked once, and counts for every shard it fills: the query stops as
-            // soon as the shards obtained are enough, or the shards failed are more than the strategy allows, and the
-            // fetches still running are cancelled. A read that doesn't answer in time, or that fails with an error, fails
-            // its shards as a chunk not found, and the next strategy doesn't ask it again. The errors are the cause of
-            // the not found, when no strategy succeeds.
-            hashesToQuery = hashesToQuery.Distinct().ToArray();
+            // soon as the shards obtained are enough, or the shards failed are more than the strategy allows. It waits
+            // for its own reads and for the ones the strategies before left running, and leaves those still running to
+            // the next strategy: the fetch cancels them when it ends. A read that doesn't answer in time, or that fails
+            // with an error, fails its shards as a chunk not found, and the next strategy doesn't ask it again. The
+            // errors are the cause of the not found, when no strategy succeeds.
             foreach (var hash in hashesToQuery)
                 foreach (var i in hashIndexesMap[hash])
                     requestedShards[i] = true;
             var fetchTimeout = customFetchTimeout ?? DefaultFetchTimeout;
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var fetchTasks = hashesToQuery.Select(hash => FetchChunkAsync(hash, fetchTimeout, linkedCts.Token)).ToList();
-            try
+            foreach (var hash in hashesToQuery)
+                pendingFetches.Add(hash, FetchChunkAsync(hash, fetchTimeout, fetchesCancellationToken));
+
+            while (pendingFetches.Tasks.Count > 0)
             {
-                while (fetchTasks.Count > 0)
+                var completedTask = await Task.WhenAny(pendingFetches.Tasks).ConfigureAwait(false);
+                var (hash, chunk, failure) = await completedTask.ConfigureAwait(false);
+                pendingFetches.Remove(hash, completedTask);
+                if (failure != null)
+                    readFailures.Add(failure);
+
+                // A chunk fills, or fails, every shard it is repeated in.
+                var isCac = chunk is SwarmCac; //validate chunk is not null or SOC
+                if (isCac)
+                    StoreFetchedChunk(hash, chunk!);
+                foreach (var shardIndex in hashIndexesMap[hash].Where(i => fetchResults[i] == null))
                 {
-                    var completedTask = await Task.WhenAny(fetchTasks).ConfigureAwait(false);
-                    fetchTasks.Remove(completedTask);
-                    var (hash, chunk, failure) = await completedTask.ConfigureAwait(false);
-                    if (failure != null)
-                        readFailures.Add(failure);
-
-                    // A chunk fills, or fails, every shard it is repeated in.
-                    var isCac = chunk is SwarmCac; //validate chunk is not null or SOC
+                    fetchResults[shardIndex] = isCac;
                     if (isCac)
-                        StoreFetchedChunk(hash, chunk!);
-                    foreach (var shardIndex in hashIndexesMap[hash].Where(i => fetchResults[i] == null))
-                    {
-                        fetchResults[shardIndex] = isCac;
-                        if (isCac)
-                            succeededFetches++;
-                        else
-                            failedFetches++;
-                    }
-
-                    if (succeededFetches >= dataShardsAmount)
-                        return true;
-                    if (!forceFetchAllChunks && failedFetches > allowedErrors)
-                        return false;
+                        succeededFetches++;
+                    else
+                        failedFetches++;
                 }
-            }
-            finally
-            {
-                await linkedCts.CancelAsync().ConfigureAwait(false);
+
+                if (succeededFetches >= dataShardsAmount)
+                    return true;
+                if (!forceFetchAllChunks && failedFetches > allowedErrors)
+                    return false;
             }
 
             return succeededFetches >= dataShardsAmount;
+        }
+
+        // Classes.
+        /// <summary>
+        /// The reads of a fetch started and not processed yet, by the strategies before and the current one
+        /// </summary>
+        private sealed class PendingFetches
+        {
+            // Properties.
+            public HashSet<SwarmHash> Hashes { get; } = [];
+            public List<Task<(SwarmHash Hash, SwarmChunk? Chunk, Exception? Failure)>> Tasks { get; } = [];
+
+            // Methods.
+            public void Add(SwarmHash hash, Task<(SwarmHash Hash, SwarmChunk? Chunk, Exception? Failure)> task)
+            {
+                Hashes.Add(hash);
+                Tasks.Add(task);
+            }
+
+            public void Remove(SwarmHash hash, Task<(SwarmHash Hash, SwarmChunk? Chunk, Exception? Failure)> task)
+            {
+                Hashes.Remove(hash);
+                Tasks.Remove(task);
+            }
         }
     }
 }
