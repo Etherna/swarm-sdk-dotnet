@@ -16,6 +16,7 @@ using Etherna.SwarmSdk.Hashing;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 namespace Etherna.SwarmSdk.Models
 {
@@ -31,6 +32,11 @@ namespace Etherna.SwarmSdk.Models
         private List<SwarmChunkBmtNode> leaves = [];
         private readonly Queue<SwarmChunkBmtNode> merkleTreeNodesPool = new();
         private SwarmChunkBmtNode? root;
+        /// <summary>
+        /// The hash of a subtree whose segments are all zeros, by its height: the segment itself at height 0,
+        /// the root of the tree of an empty chunk at the last height.
+        /// </summary>
+        private static readonly byte[][] zeroSubtreeHashes = BuildZeroSubtreeHashes();
 
         // Constructor.
         public SwarmChunkBmt(Hasher? hasher = null)
@@ -131,6 +137,11 @@ namespace Etherna.SwarmSdk.Models
             }
             
             // Build layers and hash.
+            /*
+             * Data shorter than a chunk is padded with zeros, so the nodes past its last non zero byte are roots
+             * of subtrees of zeros: they take the hash of their height instead of hashing their children.
+             */
+            var usedNodes = (data.Span.LastIndexOfAnyExcept((byte)0) + SegmentSize) / SegmentSize;
             layers = [leaves];
             var layerNodes = leaves;
             while (layerNodes.Count > 1)
@@ -149,14 +160,23 @@ namespace Etherna.SwarmSdk.Models
                     var left = layerNodes[i];
                     var right = i + 1 == layerNodes.Count ? left : layerNodes[i + 1];
 
+                    //a pooled node is written again later, so it never shares the array of a zero subtree hash
                     if (merkleTreeNodesPool.TryDequeue(out var merkleTreeNode))
-                        Hasher.ComputeHash([left.Hash, right.Hash], merkleTreeNode.Hash.Span);
+                    {
+                        if (i >= usedNodes)
+                            zeroSubtreeHashes[layerIndex].CopyTo(merkleTreeNode.Hash);
+                        else
+                            Hasher.ComputeHash([left.Hash, right.Hash], merkleTreeNode.Hash.Span);
+                    }
                     else
-                        merkleTreeNode = new SwarmChunkBmtNode(Hasher.ComputeHash([left.Hash, right.Hash]));
+                        merkleTreeNode = new SwarmChunkBmtNode(i >= usedNodes
+                            ? zeroSubtreeHashes[layerIndex].ToArray()
+                            : Hasher.ComputeHash([left.Hash, right.Hash]));
                     
                     layers[layerIndex].Add(merkleTreeNode);
                 }
                 layerNodes = layers[layerIndex];
+                usedNodes = (usedNodes + 1) / 2;
             }
             root =  layerNodes[0];
             
@@ -195,6 +215,16 @@ namespace Etherna.SwarmSdk.Models
         }
         
         // Helpers.
+        private static byte[][] BuildZeroSubtreeHashes()
+        {
+            var hasher = new Hasher();
+            var hashes = new byte[BitOperations.Log2(SegmentsCount) + 1][];
+            hashes[0] = new byte[SegmentSize];
+            for (var height = 1; height < hashes.Length; height++)
+                hashes[height] = hasher.ComputeHash([hashes[height - 1], hashes[height - 1]]);
+            return hashes;
+        }
+
         /// <summary>
         /// Verify that chunk segment data has right size
         /// </summary>
