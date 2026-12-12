@@ -24,7 +24,7 @@ namespace Etherna.SwarmSdk.Models
 {
     [JsonConverter(typeof(PostageBatchIdJsonConverter))]
     [TypeConverter(typeof(PostageBatchIdTypeConverter))]
-    public readonly struct PostageBatchId : IEquatable<PostageBatchId>, IParsable<PostageBatchId>
+    public readonly struct PostageBatchId : IComparable<PostageBatchId>, IEquatable<PostageBatchId>, IParsable<PostageBatchId>
     {
         // Consts.
         public const int BatchIdSize = 32;
@@ -55,6 +55,7 @@ namespace Etherna.SwarmSdk.Models
         public static PostageBatchId Zero { get; } = new byte[BatchIdSize];
 
         // Methods.
+        public int CompareTo(PostageBatchId other) => byteId.Span.SequenceCompareTo(other.byteId.Span);
         public bool Equals(PostageBatchId other) => byteId.Span.SequenceEqual(other.byteId.Span);
         public override bool Equals(object? obj) => obj is PostageBatchId other && Equals(other);
         public override int GetHashCode() => byteId.Span.ToHashCode();
@@ -91,6 +92,10 @@ namespace Etherna.SwarmSdk.Models
         // Operator methods.
         public static bool operator ==(PostageBatchId left, PostageBatchId right) => left.Equals(right);
         public static bool operator !=(PostageBatchId left, PostageBatchId right) => !(left == right);
+        public static bool operator <(PostageBatchId left, PostageBatchId right) => left.CompareTo(right) < 0;
+        public static bool operator <=(PostageBatchId left, PostageBatchId right) => left.CompareTo(right) <= 0;
+        public static bool operator >(PostageBatchId left, PostageBatchId right) => left.CompareTo(right) > 0;
+        public static bool operator >=(PostageBatchId left, PostageBatchId right) => left.CompareTo(right) >= 0;
         
         // Implicit conversion operator methods.
         public static implicit operator PostageBatchId(string value) => new(value);
