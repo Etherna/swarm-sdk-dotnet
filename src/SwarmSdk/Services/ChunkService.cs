@@ -392,7 +392,7 @@ namespace Etherna.SwarmSdk.Services
         public async Task<SwarmReference> WriteDataChunksAsync(
             IChunkStore chunkStore,
             byte[] data,
-            IPostageStampIssuer? postageStampIssuer = null,
+            IPostageStamper? postageStamper = null,
             ushort compactLevel = 0,
             bool encrypt = false,
             RedundancyLevel redundancyLevel = RedundancyLevel.None,
@@ -403,7 +403,7 @@ namespace Etherna.SwarmSdk.Services
             return await WriteDataChunksAsync(
                 chunkStore,
                 stream,
-                postageStampIssuer,
+                postageStamper,
                 compactLevel,
                 encrypt,
                 redundancyLevel,
@@ -414,17 +414,16 @@ namespace Etherna.SwarmSdk.Services
         public async Task<SwarmReference> WriteDataChunksAsync(
             IChunkStore chunkStore,
             Stream stream,
-            IPostageStampIssuer? postageStampIssuer = null,
+            IPostageStamper? postageStamper = null,
             ushort compactLevel = 0,
             bool encrypt = false,
             RedundancyLevel redundancyLevel = RedundancyLevel.None,
             int? chunkCuncorrency = null,
             CancellationToken cancellationToken = default)
         {
-            postageStampIssuer ??= new PostageStampIssuer(PostageBatch.MaxDepthInstance);
-            var postageStamper = new PostageStamper(
+            postageStamper ??= new PostageStamper(
                 new FakeSigner(),
-                postageStampIssuer,
+                new PostageStampIssuer(PostageBatch.MaxDepthInstance),
                 new MemoryStampStore());
             
             // Create chunks and get file reference.

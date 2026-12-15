@@ -15,6 +15,7 @@
 using Etherna.SwarmSdk.Hashing;
 using Etherna.SwarmSdk.Hashing.Pipeline;
 using Etherna.SwarmSdk.Hashing.Postage;
+using Etherna.SwarmSdk.Hashing.Signer;
 using Etherna.SwarmSdk.Manifest;
 using Etherna.SwarmSdk.Models;
 using Etherna.SwarmSdk.Stores;
@@ -167,6 +168,31 @@ namespace Etherna.SwarmSdk.Services
 
             // Assert.
             Assert.Equal(writes, count);
+        }
+
+        /// <summary>
+        /// The stamp store of the stamper gives a chunk an earlier call has stamped its slot again: a content written
+        /// twice is counted once, as the chunk store holds it
+        /// </summary>
+        [Fact]
+        public async Task WriteDataChunksAsyncCountsOnceTheChunksAnEarlierCallHasStamped()
+        {
+            // Setup.
+            //three data chunks and their intermediate chunk
+            var data = new byte[SwarmCac.DataSize * 3];
+            new Random(0).NextBytes(data);
+            var postageStamper = new PostageStamper(
+                new FakeSigner(),
+                new PostageStampIssuer(PostageBatch.MaxDepthInstance),
+                new MemoryStampStore());
+
+            // Run.
+            await new ChunkService().WriteDataChunksAsync(new FakeChunkStore(), data, postageStamper);
+            await new ChunkService().WriteDataChunksAsync(new FakeChunkStore(), data, postageStamper);
+
+            // Assert.
+            Assert.Equal(4, postageStamper.StampIssuer.Buckets.TotalChunks);
+            Assert.Equal(1u, postageStamper.StampIssuer.Buckets.MaxBucketCollisions);
         }
 
         /// <summary>

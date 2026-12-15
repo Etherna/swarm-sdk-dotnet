@@ -199,7 +199,8 @@ namespace Etherna.SwarmSdk.Services
         /// </summary>
         /// <param name="chunkStore">The chunk store</param>
         /// <param name="data">The data byte array input</param>
-        /// <param name="postageStampIssuer">Custom postage stamp issuer</param>
+        /// <param name="postageStamper">Custom postage stamper. Calls sharing one count a chunk once: its stamp
+        /// store gives a chunk an earlier call has stamped its slot again</param>
         /// <param name="compactLevel">Chunk compact level [0, 65535]</param>
         /// <param name="encrypt">True to encrypt</param>
         /// <param name="redundancyLevel">Choose the redundancy level</param>
@@ -209,7 +210,7 @@ namespace Etherna.SwarmSdk.Services
         Task<SwarmReference> WriteDataChunksAsync(
             IChunkStore chunkStore,
             byte[] data,
-            IPostageStampIssuer? postageStampIssuer = null,
+            IPostageStamper? postageStamper = null,
             ushort compactLevel = 0,
             bool encrypt = false,
             RedundancyLevel redundancyLevel = RedundancyLevel.None,
@@ -221,7 +222,8 @@ namespace Etherna.SwarmSdk.Services
         /// </summary>
         /// <param name="chunkStore">The chunk store</param>
         /// <param name="stream">The data stream input</param>
-        /// <param name="postageStampIssuer">Custom postage stamp issuer</param>
+        /// <param name="postageStamper">Custom postage stamper. Calls sharing one count a chunk once: its stamp
+        /// store gives a chunk an earlier call has stamped its slot again</param>
         /// <param name="compactLevel">Chunk compact level [0, 65535]</param>
         /// <param name="encrypt">True to encrypt</param>
         /// <param name="redundancyLevel">Choose the redundancy level</param>
@@ -231,7 +233,7 @@ namespace Etherna.SwarmSdk.Services
         Task<SwarmReference> WriteDataChunksAsync(
             IChunkStore chunkStore,
             Stream stream,
-            IPostageStampIssuer? postageStampIssuer = null,
+            IPostageStamper? postageStamper = null,
             ushort compactLevel = 0,
             bool encrypt = false,
             RedundancyLevel redundancyLevel = RedundancyLevel.None,
