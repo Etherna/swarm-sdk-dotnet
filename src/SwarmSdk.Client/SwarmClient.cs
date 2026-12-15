@@ -107,14 +107,23 @@ namespace Etherna.SwarmSdk
                 this.httpClient = httpClient;
             }
 
+            // A generated client deserializes the answers its API definition documents, errors included. It keeps their
+            // body for the exception it throws only when it reads them as strings.
             ApiCompatibility = apiCompatibility;
             switch (apiCompatibility)
             {
                 case SwarmClients.Bee:
-                    beeGeneratedClient = new BeeGeneratedClient(this.httpClient) { BaseUrl = nodeUrl.ToString() };
+                    beeGeneratedClient = new BeeGeneratedClient(this.httpClient)
+                    {
+                        BaseUrl = nodeUrl.ToString(),
+                        ReadResponseAsString = true
+                    };
                     break;
                 case SwarmClients.Beehive:
-                    beehiveGeneratedClient = new BeehiveGeneratedClient(nodeUrl.ToString(), this.httpClient);
+                    beehiveGeneratedClient = new BeehiveGeneratedClient(nodeUrl.ToString(), this.httpClient)
+                    {
+                        ReadResponseAsString = true
+                    };
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(apiCompatibility), apiCompatibility, null);

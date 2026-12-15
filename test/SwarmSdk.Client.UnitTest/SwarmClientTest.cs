@@ -488,6 +488,28 @@ namespace Etherna.SwarmSdk
             Assert.Equal("/stamps", request.RequestUri!.AbsolutePath);
         }
         
+        /// <summary>
+        /// An error status the API definition documents is deserialized, where the others are read as a text
+        /// </summary>
+        [Theory]
+        [InlineData(SwarmClients.Bee)]
+        [InlineData(SwarmClients.Beehive)]
+        public async Task GetPostageBatchBucketsThrowsTheBodyOfADocumentedError(SwarmClients apiCompatibility)
+        {
+            // Setup.
+            const string errorJson = """{"code":404,"message":"issuer does not exist"}""";
+            var handler = new StatusAnsweringHttpMessageHandler(HttpStatusCode.NotFound, errorJson);
+            using var swarmClient = new SwarmClient(nodeUrl, apiCompatibility, new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
+            
+            // Run.
+            var thrown = await Assert.ThrowsAnyAsync<SwarmSdkApiException>(
+                () => swarmClient.GetPostageBatchBucketsAsync(batchId));
+            
+            // Assert.
+            Assert.Equal(404, thrown.StatusCode);
+            Assert.Equal(errorJson, thrown.Response);
+        }
+        
         [Fact]
         public async Task GetPostageBatchInBeehiveModeReadsNoErrorFromAFullAnswer()
         {
