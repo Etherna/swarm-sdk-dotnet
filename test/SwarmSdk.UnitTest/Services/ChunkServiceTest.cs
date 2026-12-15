@@ -199,5 +199,24 @@ namespace Etherna.SwarmSdk.Services
             // Assert.
             Assert.Equal(expected, reference);
         }
+
+        /// <summary>
+        /// A chunk the store can't write fails the write of the content: no reference is given for chunks that are
+        /// not there
+        /// </summary>
+        [Fact]
+        public async Task WriteDataChunksAsyncThrowsOverADirectoryStoreThatCantWriteItsChunks()
+        {
+            // Setup.
+            var data = new byte[SwarmCac.DataSize * 3];
+            new Random(0).NextBytes(data);
+            var directory = Directory.CreateTempSubdirectory();
+            var chunkStore = new LocalDirectoryChunkStore(directory.FullName);
+            directory.Delete();
+
+            // Run & Assert.
+            await Assert.ThrowsAsync<DirectoryNotFoundException>(
+                () => new ChunkService().WriteDataChunksAsync(chunkStore, data));
+        }
     }
 }

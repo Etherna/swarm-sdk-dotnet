@@ -33,6 +33,7 @@ namespace Etherna.SwarmSdk.Stores
         // Consts.
         public const string CacFileExtension = ".cac";
         public const string SocFileExtension = ".soc";
+        public const string TmpFileExtension = ".tmp";
         
         // Constructor.
         public LocalDirectoryChunkStore(
@@ -54,6 +55,18 @@ namespace Etherna.SwarmSdk.Stores
         public string DirectoryPath { get; }
 
         // Methods.
+        /// <summary>
+        /// Write a chunk in its file. The chunk is written in a temporary file of the directory, with the
+        /// <see cref="TmpFileExtension"/>, which takes the name of the chunk with a rename: a write that fails
+        /// leaves nothing, and a process that stops in the middle leaves at most the temporary file, never a
+        /// partial file with the name of a chunk
+        /// </summary>
+        /// <param name="chunk">The chunk to write</param>
+        /// <param name="cancellationToken">The cancellation token</param>
+        /// <returns>True when the chunk has been written, false when its file was already there</returns>
+        /// <exception cref="IOException">The file system failed to write the chunk</exception>
+        /// <exception cref="UnauthorizedAccessException">The directory doesn't permit to write the chunk</exception>
+        /// <exception cref="OperationCanceledException">The write has been cancelled</exception>
         public async Task<bool> AddAsync(SwarmChunk chunk, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(chunk);
@@ -69,7 +82,10 @@ namespace Etherna.SwarmSdk.Stores
             if (File.Exists(chunkPath))
                 return false;
             
-            var tmpChunkPath = Path.GetTempFileName();
+            // The temporary file is in the directory of the store, so that its move is a rename, which the file
+            // system does in one step. From another file system the move is a copy, and a copy that stops in the
+            // middle leaves a truncated file with the name of the chunk.
+            var tmpChunkPath = Path.Combine(DirectoryPath, Guid.NewGuid().ToString("N") + TmpFileExtension);
 
             try
             {
@@ -85,8 +101,10 @@ namespace Etherna.SwarmSdk.Stores
             }
             catch
             {
-                //remove tmp chunk file in case of error
-                File.Delete(tmpChunkPath);
+                // The chunk is not written: remove what is left of its temporary file, and let the failure out.
+                try { File.Delete(tmpChunkPath); }
+                catch { } //the failure to report is the one of the write
+                throw;
             }
             
             return true;
