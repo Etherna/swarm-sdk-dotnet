@@ -74,6 +74,29 @@ namespace Etherna.SwarmSdk
         };
         
         // Tests.
+        /// <summary>
+        /// A bee node answers a cashout it accepted with 200, where its API definition documents 201
+        /// </summary>
+        [Fact]
+        public async Task CashoutChequeForPeerInBeeModeReturnsTheTransactionHashOfAnOkAnswer()
+        {
+            // Setup.
+            const string peerId = "ca1e9f3938cc1425c6061b96ad9eb93e134dfe8734ad490164ef20af9d1cf59c";
+            var handler = new StatusAnsweringHttpMessageHandler(
+                HttpStatusCode.OK,
+                $$"""{"transactionHash":"{{TransactionHashHex}}"}""");
+            using var swarmClient = new SwarmClient(nodeUrl, SwarmClients.Bee, new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
+
+            // Run.
+            var txHash = await swarmClient.CashoutChequeForPeerAsync(peerId);
+
+            // Assert.
+            Assert.Equal(TransactionHashHex, txHash.ToString());
+            var request = Assert.Single(handler.Requests);
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal($"/chequebook/cashout/{peerId}", request.RequestUri!.AbsolutePath);
+        }
+
         [Theory]
         [InlineData(SwarmClients.Bee)]
         [InlineData(SwarmClients.Beehive)]

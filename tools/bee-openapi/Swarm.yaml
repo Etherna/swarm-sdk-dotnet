@@ -1934,7 +1934,7 @@ paths:
       tags:
         - Chequebook
       responses:
-        "201":
+        "200":
           description: Cheque has been cashed out
           content:
             application/json:
