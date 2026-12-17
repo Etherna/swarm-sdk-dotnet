@@ -463,6 +463,12 @@ namespace Etherna.SwarmSdk
         /// <summary>Get an individual postage batch status.</summary>
         /// <param name="batchId">Postage batch ID.</param>
         /// <returns>Returns an individual postage batch state, with the reason Beehive gives when it could not read it live</returns>
+        /// <remarks>
+        /// A batch the node knows but doesn't give as usable yet, as one just bought, is returned with
+        /// <see cref="PostageBatch.Exists"/> true and <see cref="PostageBatch.IsUsable"/> false: the node answers it
+        /// as an error, with no other value of the batch, so <see cref="PostageBatch.Amount"/> and
+        /// <see cref="PostageBatch.Depth"/> are null and the others read as their defaults
+        /// </remarks>
         /// <exception cref="SwarmSdkApiException">A server side error occurred.</exception>
         Task<PostageBatchResponse> GetPostageBatchAsync(
             PostageBatchId batchId,

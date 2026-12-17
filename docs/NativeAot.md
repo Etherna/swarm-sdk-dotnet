@@ -60,6 +60,8 @@ Reflection-based `System.Text.Json` (any `JsonSerializer.Serialize/Deserialize` 
 NSwag does not (yet) emit a source-generation context, so the generated clients need a few manual
 post-generation fixes. These **must be re-applied after every regeneration** (`nswag run …`) until
 NSwag supports Native AOT, at which point they — and the `*.Aot.cs` files — can be deleted.
+The generated clients carry other manual edits, unrelated to Native AOT: they are listed in
+[tools/README.md](../tools/README.md), and must be re-applied too.
 
 **Hand-written companion files (not regenerated, edit freely):**
 

@@ -550,6 +550,51 @@ namespace Etherna.SwarmSdk
                 request.RequestUri!.AbsolutePath);
         }
         
+        /// <summary>
+        /// A node answers the read of a batch bought a few blocks before with an error
+        /// </summary>
+        [Theory]
+        [InlineData(SwarmClients.Bee)]
+        [InlineData(SwarmClients.Beehive)]
+        public async Task GetPostageBatchReadsABatchNotUsableYet(SwarmClients apiCompatibility)
+        {
+            // Setup.
+            var handler = new StatusAnsweringHttpMessageHandler(
+                HttpStatusCode.BadRequest,
+                """{"code":400,"message":"batch not usable"}""");
+            using var swarmClient = new SwarmClient(nodeUrl, apiCompatibility, new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
+            
+            // Run.
+            var response = await swarmClient.GetPostageBatchAsync(batchId);
+            
+            // Assert.
+            Assert.Null(response.Error);
+            Assert.Null(response.PostageBatch.Amount);
+            Assert.Null(response.PostageBatch.Depth);
+            Assert.True(response.PostageBatch.Exists);
+            Assert.Equal(batchId, response.PostageBatch.Id);
+            Assert.False(response.PostageBatch.IsUsable);
+        }
+        
+        [Theory]
+        [InlineData(SwarmClients.Bee)]
+        [InlineData(SwarmClients.Beehive)]
+        public async Task GetPostageBatchThrowsAnyOtherBadRequest(SwarmClients apiCompatibility)
+        {
+            // Setup.
+            const string errorJson = """{"code":400,"message":"invalid path params"}""";
+            var handler = new StatusAnsweringHttpMessageHandler(HttpStatusCode.BadRequest, errorJson);
+            using var swarmClient = new SwarmClient(nodeUrl, apiCompatibility, new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
+            
+            // Run.
+            var thrown = await Assert.ThrowsAnyAsync<SwarmSdkApiException>(
+                () => swarmClient.GetPostageBatchAsync(batchId));
+            
+            // Assert.
+            Assert.Equal(400, thrown.StatusCode);
+            Assert.Equal(errorJson, thrown.Response);
+        }
+        
         [Theory]
         [InlineData(SwarmClients.Bee)]
         [InlineData(SwarmClients.Beehive)]

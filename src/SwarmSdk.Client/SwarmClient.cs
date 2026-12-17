@@ -64,6 +64,10 @@ namespace Etherna.SwarmSdk
         public const int ChunkStreamWSSendBufferSize = SwarmSoc.MaxSocSize;
         public const int DefaultPort = 1633;
 
+        /// <summary>
+        /// The message of the 400 a node answers to the read of a postage batch it knows, and that isn't usable yet
+        /// </summary>
+        private const string BatchNotUsableMessage = "batch not usable";
         private static readonly BzzValue MinChainPrice = BzzValue.FromPlurDecimal(1);
         private readonly double TimeSpanMaxSeconds = TimeSpan.MaxValue.TotalSeconds;
 
@@ -1738,12 +1742,21 @@ namespace Etherna.SwarmSdk
             {
                 case SwarmClients.Bee:
                 {
-                    var response = await RunBoundedAsync(
-                        Timeouts.Local,
-                        ct => beeGeneratedClient.StampsGetAsync(
-                            batchId.ToString(),
-                            ct),
-                        cancellationToken).ConfigureAwait(false);
+                    Clients.Bee.PostageBatch response;
+                    try
+                    {
+                        response = await RunBoundedAsync(
+                            Timeouts.Local,
+                            ct => beeGeneratedClient.StampsGetAsync(
+                                batchId.ToString(),
+                                ct),
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (SwarmSdkApiException<ProblemDetails> e) when (
+                        e.StatusCode == 400 && e.Result.Message == BatchNotUsableMessage)
+                    {
+                        return BuildNotUsableBatchResponse(batchId);
+                    }
                     return new PostageBatchResponse(
                         new PostageBatch(
                             amount: response.Amount != null ? BzzValue.FromPlurString(response.Amount) : null,
@@ -1760,12 +1773,21 @@ namespace Etherna.SwarmSdk
                 }
                 case SwarmClients.Beehive:
                 {
-                    var response = await RunBoundedAsync(
-                        Timeouts.Local,
-                        ct => beehiveGeneratedClient.StampsGetAsync(
-                            batchId.ToString(),
-                            ct),
-                        cancellationToken).ConfigureAwait(false);
+                    PostageBatchDto response;
+                    try
+                    {
+                        response = await RunBoundedAsync(
+                            Timeouts.Local,
+                            ct => beehiveGeneratedClient.StampsGetAsync(
+                                batchId.ToString(),
+                                ct),
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (SwarmSdkApiException<BeeErrorDto> e) when (
+                        e.StatusCode == 400 && e.Result.Message == BatchNotUsableMessage)
+                    {
+                        return BuildNotUsableBatchResponse(batchId);
+                    }
                     return new PostageBatchResponse(
                         new PostageBatch(
                             amount: response.Amount != null ? BzzValue.FromPlurString(response.Amount) : null,
@@ -3802,6 +3824,24 @@ namespace Etherna.SwarmSdk
                     .Concat(response.Content.Headers)
                     .ToDictionary(h => h.Key, h => h.Value),
                 innerException);
+
+        /// <summary>
+        /// The postage batch of a <see cref="BatchNotUsableMessage"/> answer: the node tells nothing else of it, so its
+        /// other values are unknown
+        /// </summary>
+        private static PostageBatchResponse BuildNotUsableBatchResponse(PostageBatchId batchId) =>
+            new(new PostageBatch(
+                    id: batchId,
+                    amount: null,
+                    blockNumber: 0,
+                    depth: null,
+                    exists: true,
+                    isImmutable: false,
+                    isUsable: false,
+                    label: null,
+                    ttl: TimeSpan.Zero,
+                    utilization: 0),
+                null);
 
         private static BzzValue ReadChainPrice(string plurValue)
         {
