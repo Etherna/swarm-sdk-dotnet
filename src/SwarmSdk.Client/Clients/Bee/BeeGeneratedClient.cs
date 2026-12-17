@@ -8543,15 +8543,6 @@ namespace Etherna.SwarmSdk.Clients.Bee
                             {
                                 throw new SwarmSdkApiException("Response was null which was not expected.", status_, objectResponse_.Text, headers_, null);
                             }
-                            if (objectResponse_.Object.Message == "batch not usable")
-                            {
-                                return new PostageBatch()
-                                {
-                                    BatchID = batch_id,
-                                    Exists = true,
-                                    Usable = false
-                                };
-                            }
                             throw new SwarmSdkApiException<ProblemDetails>("Bad request", status_, objectResponse_.Text, headers_, objectResponse_.Object, null);
                         }
                         else
