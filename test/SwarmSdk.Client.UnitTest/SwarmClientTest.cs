@@ -582,7 +582,7 @@ namespace Etherna.SwarmSdk
         public async Task GetPostageBatchThrowsAnyOtherBadRequest(SwarmClients apiCompatibility)
         {
             // Setup.
-            const string errorJson = """{"code":400,"message":"invalid path params"}""";
+            const string errorJson = """{"code":400,"message":"invalid path params","reasons":[{"field":"batch_id","error":"want len:32"}]}""";
             var handler = new StatusAnsweringHttpMessageHandler(HttpStatusCode.BadRequest, errorJson);
             using var swarmClient = new SwarmClient(nodeUrl, apiCompatibility, new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan });
             
@@ -591,6 +591,7 @@ namespace Etherna.SwarmSdk
                 () => swarmClient.GetPostageBatchAsync(batchId));
             
             // Assert.
+            Assert.Null(thrown.InnerException); //the error of the node, not a failed read of its body
             Assert.Equal(400, thrown.StatusCode);
             Assert.Equal(errorJson, thrown.Response);
         }
