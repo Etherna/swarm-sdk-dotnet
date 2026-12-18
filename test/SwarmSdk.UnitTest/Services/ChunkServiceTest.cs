@@ -170,6 +170,22 @@ namespace Etherna.SwarmSdk.Services
             Assert.Equal(writes, count);
         }
 
+        [Fact]
+        public async Task UploadDirectoryAsyncRejectsAFileNameStartingWithASlash()
+        {
+            // Setup.
+            var chunkService = new ChunkService();
+
+            // Run.
+            var thrown = await Assert.ThrowsAsync<ArgumentException>(() => chunkService.UploadDirectoryAsync(
+                ["index.html", "/img/logo.png"],
+                _ => new MemoryStream(),
+                new Hasher()));
+
+            // Assert.
+            Assert.Equal("fileNames", thrown.ParamName);
+        }
+
         /// <summary>
         /// The stamp store of the stamper gives a chunk an earlier call has stamped its slot again: a content written
         /// twice is counted once, as the chunk store holds it

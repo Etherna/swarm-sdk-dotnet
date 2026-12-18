@@ -143,7 +143,7 @@ practices references.
 
 ## Supported frameworks
 
-The libraries multi-target **.NET 8, 9 and 10**. Install them into any project on a compatible framework.
+The libraries multi-target **.NET 10 and 11**. Install them into any project on a compatible framework.
 
 On **Linux** the SDK needs **OpenSSL** installed on the system, in a version the .NET runtime supports (see the
 [.NET dependencies on Linux](https://learn.microsoft.com/dotnet/core/install/linux)). The cryptography of .NET
@@ -165,8 +165,8 @@ dotnet test    SwarmSdk.sln -c Release   # runs the xUnit test project
 
 `TreatWarningsAsErrors=true` and `AnalysisMode=AllEnabledByDefault` are enabled across the solution, so
 warnings break the build on every target framework. Because the libraries compile against the lowest
-target (`net8.0`), avoid APIs introduced only in a later framework — code can pass locally on `net10.0`
-yet fail the `net8.0` build. A green `dotnet build SwarmSdk.sln` means all target frameworks compiled.
+target (`net10.0`), avoid APIs introduced only in a later framework — code can pass locally on `net11.0`
+yet fail the `net10.0` build. A green `dotnet build SwarmSdk.sln` means all target frameworks compiled.
 
 Coding conventions and architecture notes live in [AGENTS.md](AGENTS.md).
 

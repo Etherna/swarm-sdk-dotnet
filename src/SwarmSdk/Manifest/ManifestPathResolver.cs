@@ -99,7 +99,7 @@ namespace Etherna.SwarmSdk.Manifest
                     // Check for redirect to existing directory. Example: /mydir -> /mydir/
                     if (RedirectToDirectory &&
                         !resolvedIndex &&
-                        !path.EndsWith(SwarmAddress.Separator) &&
+                        path is not [.., SwarmAddress.Separator] &&
                         await hasPathPrefixAsync(path + SwarmAddress.Separator, cancellationToken).ConfigureAwait(false))
                     {
                         path += SwarmAddress.Separator;
@@ -117,7 +117,7 @@ namespace Etherna.SwarmSdk.Manifest
                             rootMetadata = await getRootMetadataAsync(cancellationToken).ConfigureAwait(false);
                         
                         // Check index suffix to path.
-                        if (path.EndsWith(SwarmAddress.Separator) &&
+                        if (path is [.., SwarmAddress.Separator] &&
                             rootMetadata.TryGetValue(ManifestEntry.WebsiteIndexDocPathKey, out var indexDocument) &&
                             Path.GetFileName(path) != indexDocument)
                         {

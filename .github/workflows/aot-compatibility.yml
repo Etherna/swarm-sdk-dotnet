@@ -23,9 +23,8 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
-            8.0.x
-            9.0.x
             10.0.x
+            11.0.x
 
       - name: Install Native AOT prerequisites
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
@@ -38,7 +37,7 @@ jobs:
 
       # Run the native binary so AOT issues that only surface at runtime also fail CI.
       - name: Run AOT smoke test
-        run: ./test/SwarmSdk.AotCompatibility/bin/Release/net10.0/linux-x64/publish/SwarmSdk.AotCompatibility
+        run: ./test/SwarmSdk.AotCompatibility/bin/Release/net11.0/linux-x64/publish/SwarmSdk.AotCompatibility
 
   # The WebAssembly host has no unit tests: publish it and run every export on Node against the values a bee node
   # computes, and against a recording HTTP server for the uploads; then run its JavaScript API end to end against a
@@ -55,12 +54,12 @@ jobs:
       - name: Setup dotnet
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
 
       # The runner image can carry a newer SDK, which dotnet picks by default: its wasm-tools workload builds for
-      # its own .NET, and the net10.0 host would need wasm-tools-net10. Pin the .NET 10 SDK set up above.
-      - name: Pin the .NET 10 SDK
-        run: dotnet new globaljson --force --sdk-version "$(dotnet --list-sdks | grep -E '^10\.' | sort -V | tail -1 | cut -d' ' -f1)"
+      # its own .NET, and the net11.0 host would need wasm-tools-net11. Pin the .NET 11 SDK set up above.
+      - name: Pin the .NET 11 SDK
+        run: dotnet new globaljson --force --sdk-version "$(dotnet --list-sdks | grep -E '^11\.' | sort -V | tail -1 | cut -d' ' -f1)"
 
       - name: Install wasm-tools workload
         run: dotnet workload install wasm-tools

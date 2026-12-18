@@ -18,10 +18,6 @@ namespace Etherna.SwarmSdk.Extensions
 {
     public static class HexExtensions
     {
-#if !NET9_0_OR_GREATER
-        private const string LowerHexAlphabet = "0123456789abcdef";
-#endif
-
         public static bool HasHexPrefix(this string value)
         {
             ArgumentNullException.ThrowIfNull(value);
@@ -69,27 +65,8 @@ namespace Etherna.SwarmSdk.Extensions
 
         public static string ToHex(this ReadOnlySpan<byte> value, bool prefix = false)
         {
-#if NET9_0_OR_GREATER
             var hex = Convert.ToHexStringLower(value);
             return prefix ? "0x" + hex : hex;
-#else
-            var offset = prefix ? 2 : 0;
-            var chars = new char[offset + (value.Length * 2)];
-            if (prefix)
-            {
-                chars[0] = '0';
-                chars[1] = 'x';
-            }
-
-            for (var i = 0; i < value.Length; i++)
-            {
-                var b = value[i];
-                chars[offset + (i * 2)] = LowerHexAlphabet[b >> 4];
-                chars[offset + (i * 2) + 1] = LowerHexAlphabet[b & 0xF];
-            }
-
-            return new string(chars);
-#endif
         }
     }
 }
