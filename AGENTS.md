@@ -4,7 +4,7 @@ SwarmSDK is a [Swarm](https://ethswarm.org/) Development Kit for .NET. It provid
 
 ## Build, run, test
 
-Libraries multi-target **.NET 8, 9 and 10**; the test and WASM projects target **.NET 10 only**. `TreatWarningsAsErrors=true` and `AnalysisMode=AllEnabledByDefault` are set everywhere — warnings break the build, on every target framework.
+Libraries multi-target **.NET 10 and 11**; the test and WASM projects target **.NET 11 only**. `TreatWarningsAsErrors=true` and `AnalysisMode=AllEnabledByDefault` are set everywhere — warnings break the build, on every target framework.
 
 ```bash
 dotnet restore SwarmSdk.sln
@@ -16,7 +16,7 @@ dotnet test --filter "FullyQualifiedName~ReplicaResolverChunkStoreTest.CanFindOr
 dotnet run -c Release --project test/SwarmSdk.Benchmark -- --filter '*'   # benchmarks, run from the repo root
 ```
 
-Because the libraries compile against the lowest target (`net8.0`), do not use APIs introduced only in a later framework — it will pass locally on `net10.0` and fail the build on `net8.0`. Use `dotnet test -f net10.0 …` to iterate on a single framework, but a green `SwarmSdk.sln` build means all of them compiled.
+Because the libraries compile against the lowest target (`net10.0`), do not use APIs introduced only in a later framework — it will pass locally on `net11.0` and fail the build on `net10.0`. Use `dotnet test -f net11.0 …` to iterate on a single framework, but a green `SwarmSdk.sln` build means all of them compiled.
 
 The deploy workflows build once, then test and pack with `--no-build`, the pack as `dotnet pack -c Release --no-build -p:BuildProjectReferences=false`: GitVersion writes each target framework its own version file (`Directory.Build.props`), but the outer build keeps `obj/gitversion.json`, and NuGet asks the version of `SwarmSdk` for the dependency of `SwarmSdk.Client` with that global property, in a build instance of its own that runs GitVersion again on the file the pack of `SwarmSdk` is writing. With the property the two are one instance and GitVersion runs once; without `--no-build` the property would stop a project from building its references.
 
@@ -188,7 +188,7 @@ private void InternalHelper() { ... }
 - Target-typed `new()` when type is clear from context (for non-collection types)
 - Tuple deconstruction for multiple return values
 - Span/`Memory<byte>` and ranges (`data[..32]`, `data[cursor..]`) for byte-level slicing — avoid unnecessary copies
-- Lock fields: prefer the dedicated `System.Threading.Lock` type (.NET 9+) over a plain `object` — more expressive, and the compiler enforces correct `lock` usage on it. Here it applies only once the `net8.0` target is dropped: the lowest-target rule forbids .NET 9+ APIs today.
+- Lock fields: prefer the dedicated `System.Threading.Lock` type (.NET 9+) over a plain `object` — more expressive, and the compiler enforces correct `lock` usage on it.
 
 ## LINQ
 

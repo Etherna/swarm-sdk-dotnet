@@ -27,8 +27,5 @@ namespace Etherna.SwarmSdk.Extensions
             hash.AddBytes(bytes);
             return hash.ToHashCode();
         }
-
-        /// <inheritdoc cref="ToHashCode(ReadOnlySpan{byte})"/>
-        public static int ToHashCode(this Span<byte> bytes) => ToHashCode((ReadOnlySpan<byte>)bytes);
     }
 }

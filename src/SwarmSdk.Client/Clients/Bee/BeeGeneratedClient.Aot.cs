@@ -104,6 +104,9 @@ namespace Etherna.SwarmSdk.Clients.Bee
         // Serializes a request body through the source-generated context (AOT-safe). Resolves the
         // JsonTypeInfo from the body's static type T, so a null body serializes as "null" exactly like
         // the original generated SerializeToUtf8Bytes<T>(body, options) call did.
+        [System.Diagnostics.CodeAnalysis.SuppressMessage(
+            "Usage", "CA2263:Prefer generic overload when type is known",
+            Justification = "The generic GetTypeInfo<T>() exists only from .NET 11, the libraries target .NET 10 too.")]
         private byte[] SerializeBody<T>(T body) =>
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
                 body, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<T>)JsonSerializerSettings.GetTypeInfo(typeof(T)));

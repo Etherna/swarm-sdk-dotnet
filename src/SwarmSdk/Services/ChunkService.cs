@@ -192,7 +192,7 @@ namespace Etherna.SwarmSdk.Services
             
             if (fileNames.Length == 0)
                 throw new ArgumentException("No files in directory", nameof(fileNames));
-            if (fileNames.Any(f => f.StartsWith(SwarmAddress.Separator)))
+            if (fileNames.Any(f => f is [SwarmAddress.Separator, ..]))
                 throw new ArgumentException(
                     "File names can't start with slash character",
                     nameof(fileNames));

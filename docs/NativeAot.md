@@ -18,7 +18,7 @@ and a JSON response deserialization) so the native binary proves those paths at 
 
 ```bash
 dotnet publish test/SwarmSdk.AotCompatibility -c Release -r <rid>   # e.g. linux-x64, win-x64, osx-arm64
-./test/SwarmSdk.AotCompatibility/bin/Release/net10.0/<rid>/publish/SwarmSdk.AotCompatibility
+./test/SwarmSdk.AotCompatibility/bin/Release/net11.0/<rid>/publish/SwarmSdk.AotCompatibility
 ```
 
 The project sets `TreatWarningsAsErrors=true` / `MSBuildTreatWarningsAsErrors=true`, so any
