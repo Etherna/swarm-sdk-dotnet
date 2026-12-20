@@ -42,21 +42,17 @@ namespace Etherna.SwarmSdk.Models
             byteKey = key;
         }
         
+        /// <summary>
+        /// Parse an encryption key from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of an encryption key</exception>
         public EncryptionKey256(string key)
         {
             ArgumentNullException.ThrowIfNull(key);
             
-            try
-            {
-                byteKey = key.HexToByteArray();
-            }
-            catch (FormatException)
-            {
-                throw new ArgumentException("Invalid hash", nameof(key));
-            }
-            
+            byteKey = key.HexToByteArray();
             if (!IsValidKey(byteKey))
-                throw new ArgumentOutOfRangeException(nameof(key));
+                throw new FormatException($"An encryption key is {KeySize} bytes long, not {byteKey.Length}");
         }
 
         // Builders.

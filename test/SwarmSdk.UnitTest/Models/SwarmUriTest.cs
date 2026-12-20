@@ -289,7 +289,7 @@ namespace Etherna.SwarmSdk.Models
                     // Absolute with invalid initial hash (throws).
                     new("not/An/Hash",
                         UriKind.Absolute,
-                        typeof(ArgumentException),
+                        typeof(FormatException),
                         null,
                         "",
                         UriKind.RelativeOrAbsolute,

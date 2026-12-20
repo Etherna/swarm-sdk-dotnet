@@ -101,7 +101,7 @@ namespace Etherna.SwarmSdk.Models
         [InlineData("5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAedAA")]    // too long
         public void ConstructorRejectsInvalidStrings(string value)
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() => new EthAddress(value));
+            Assert.Throws<FormatException>(() => new EthAddress(value));
         }
 
         [Theory]

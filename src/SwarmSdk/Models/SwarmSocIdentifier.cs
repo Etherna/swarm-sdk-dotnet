@@ -41,21 +41,18 @@ namespace Etherna.SwarmSdk.Models
             byteIdentifier = identifier;
         }
 
+        /// <summary>
+        /// Parse a SOC identifier from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of a SOC identifier</exception>
         public SwarmSocIdentifier(string identifier)
         {
             ArgumentNullException.ThrowIfNull(identifier);
             
-            try
-            {
-                byteIdentifier = identifier.HexToByteArray();
-            }
-            catch (FormatException)
-            {
-                throw new ArgumentException("Invalid hex", nameof(identifier));
-            }
-            
+            byteIdentifier = identifier.HexToByteArray();
             if (!IsValidIdentifier(byteIdentifier))
-                throw new ArgumentOutOfRangeException(nameof(identifier));
+                throw new FormatException(
+                    $"A SOC identifier is {IdentifierSize} bytes long, not {byteIdentifier.Length}");
         }
 
         // Methods.

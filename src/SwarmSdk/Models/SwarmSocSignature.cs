@@ -42,21 +42,17 @@ namespace Etherna.SwarmSdk.Models
             byteSignature = signature;
         }
 
+        /// <summary>
+        /// Parse a SOC signature from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of a SOC signature</exception>
         public SwarmSocSignature(string signature)
         {
             ArgumentNullException.ThrowIfNull(signature);
             
-            try
-            {
-                byteSignature = signature.HexToByteArray();
-            }
-            catch (FormatException)
-            {
-                throw new ArgumentException("Invalid hex", nameof(signature));
-            }
-            
+            byteSignature = signature.HexToByteArray();
             if (!IsValidSignature(byteSignature))
-                throw new ArgumentOutOfRangeException(nameof(signature));
+                throw new FormatException($"A SOC signature is {SignatureSize} bytes long, not {byteSignature.Length}");
         }
 
         // Methods.

@@ -42,21 +42,18 @@ namespace Etherna.SwarmSdk.Models
             byteReference = reference;
         }
 
+        /// <summary>
+        /// Parse a reference, plain or encrypted, from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of a reference</exception>
         public SwarmReference(string reference)
         {
             ArgumentNullException.ThrowIfNull(reference);
             
-            try
-            {
-                byteReference = reference.HexToByteArray();
-            }
-            catch (FormatException)
-            {
-                throw new ArgumentException("Invalid reference", nameof(reference));
-            }
-            
+            byteReference = reference.HexToByteArray();
             if (!IsValidReference(byteReference))
-                throw new ArgumentOutOfRangeException(nameof(reference));
+                throw new FormatException(
+                    $"A reference is {PlainSize} or {EncryptedSize} bytes long, not {byteReference.Length}");
         }
         
         public SwarmReference(

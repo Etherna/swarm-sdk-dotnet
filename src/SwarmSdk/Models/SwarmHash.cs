@@ -42,21 +42,17 @@ namespace Etherna.SwarmSdk.Models
             byteHash = hash;
         }
 
+        /// <summary>
+        /// Parse a hash from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of a hash</exception>
         public SwarmHash(string hash)
         {
             ArgumentNullException.ThrowIfNull(hash);
             
-            try
-            {
-                byteHash = hash.HexToByteArray();
-            }
-            catch (FormatException)
-            {
-                throw new ArgumentException("Invalid hash", nameof(hash));
-            }
-            
+            byteHash = hash.HexToByteArray();
             if (!IsValidHash(byteHash))
-                throw new ArgumentOutOfRangeException(nameof(hash));
+                throw new FormatException($"A hash is {HashSize} bytes long, not {byteHash.Length}");
         }
         
         // Static properties.

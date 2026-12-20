@@ -38,6 +38,11 @@ namespace Etherna.SwarmSdk.Models
             Reference = reference;
             _path = NormalizePath(path);
         }
+
+        /// <summary>
+        /// Parse an address from its string, a hex reference and an optional path after it
+        /// </summary>
+        /// <exception cref="FormatException">The string doesn't start with the hex of a reference</exception>
         public SwarmAddress(string address)
         {
             ArgumentNullException.ThrowIfNull(address);

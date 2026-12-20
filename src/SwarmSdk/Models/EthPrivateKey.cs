@@ -44,24 +44,18 @@ namespace Etherna.SwarmSdk.Models
             (publicKey, address) = BuildDerivedKeys(bytes);
         }
 
+        /// <summary>
+        /// Parse a private key from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of a private key</exception>
         public EthPrivateKey(string privateKey)
         {
             ArgumentNullException.ThrowIfNull(privateKey);
 
-            byte[] parsed;
-            try
-            {
-                parsed = privateKey.HexToByteArray();
-            }
-            catch (FormatException)
-            {
-                throw new ArgumentException("Invalid hex", nameof(privateKey));
-            }
+            bytes = privateKey.HexToByteArray();
+            if (bytes.Length != KeySize)
+                throw new FormatException($"A private key is {KeySize} bytes long, not {bytes.Length}");
 
-            if (parsed.Length != KeySize)
-                throw new ArgumentOutOfRangeException(nameof(privateKey));
-
-            bytes = parsed;
             (publicKey, address) = BuildDerivedKeys(bytes);
         }
 
