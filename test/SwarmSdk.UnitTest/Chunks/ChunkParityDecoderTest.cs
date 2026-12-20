@@ -400,7 +400,8 @@ namespace Etherna.SwarmSdk.Chunks
 
         /// <summary>
         /// A fetch by strategy that can't obtain the data shards names the shards it asked for and didn't get: under
-        /// the Data strategy the parities are never asked, so they are not listed
+        /// the Data strategy the parities are never asked, so they are not listed. The store answered that the chunk
+        /// doesn't exist, so the not found has no cause
         /// </summary>
         [Fact]
         public async Task FetchChunksReportsTheShardsNotObtained()
@@ -422,6 +423,7 @@ namespace Etherna.SwarmSdk.Chunks
             // Assert.
             Assert.Equal([references[2]], thrown.MissingShards);
             Assert.Contains(references[2].Reference.Hash.ToString(), thrown.Message, StringComparison.Ordinal);
+            Assert.Null(thrown.InnerException);
         }
 
         /// <summary>
@@ -640,11 +642,11 @@ namespace Etherna.SwarmSdk.Chunks
         }
 
         /// <summary>
-        /// Without fallback, the read that doesn't answer in time fails the Data strategy, and is reported as a shard not
-        /// obtained
+        /// Without fallback, the read that doesn't answer in time fails the Data strategy: the not found lists the chunk,
+        /// and has as its cause a timeout naming the chunk and the bound, since nothing says the chunk doesn't exist
         /// </summary>
         [Fact]
-        public async Task FetchChunksReportsAReadThatDoesNotAnswerInTimeAsNotObtained()
+        public async Task FetchChunksReportsAReadThatDoesNotAnswerInTimeAsTheCauseOfTheNotFound()
         {
             // Setup.
             var chunkStore = new PendingReadChunkStore(
@@ -662,6 +664,9 @@ namespace Etherna.SwarmSdk.Chunks
 
             // Assert.
             Assert.Equal([references[2]], thrown.MissingShards);
+            var cause = Assert.IsType<TimeoutException>(thrown.InnerException);
+            Assert.Contains(references[2].Reference.Hash.ToString(), cause.Message, StringComparison.Ordinal);
+            Assert.Contains("10 s", cause.Message, StringComparison.Ordinal);
         }
 
         /// <summary>

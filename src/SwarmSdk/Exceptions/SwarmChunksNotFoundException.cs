@@ -22,7 +22,11 @@ namespace Etherna.SwarmSdk.Exceptions
 {
     /// <summary>
     /// A <see cref="Chunks.ChunkParityDecoder"/> asked its store for chunks and did not obtain the ones it needs. A
-    /// <see cref="KeyNotFoundException"/>, so a caller handling a not found chunk handles it too
+    /// <see cref="KeyNotFoundException"/>, so a caller handling a not found chunk handles it too. Its
+    /// <see cref="Exception.InnerException"/> is the cause when reads failed instead of answering: the error of the
+    /// store, or a <see cref="TimeoutException"/> for a read not answered in time, in an
+    /// <see cref="AggregateException"/> when they are more than one. With no cause, the store answered that it
+    /// doesn't have the chunks
     /// </summary>
     public sealed class SwarmChunksNotFoundException : KeyNotFoundException
     {

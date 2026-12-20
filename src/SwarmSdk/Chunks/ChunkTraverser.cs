@@ -232,7 +232,8 @@ namespace Etherna.SwarmSdk.Chunks
 
         // Helpers.
         /// <summary>
-        /// A not found of the parity decoder caused by a read failure: a failure of the store, not a missing chunk
+        /// A not found of the parity decoder caused by a read failure: a read the store failed or didn't answer in
+        /// time, not a missing chunk
         /// </summary>
         private static bool IsCausedByReadFailure(Exception exception)
         {
