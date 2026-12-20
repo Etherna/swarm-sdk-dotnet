@@ -26,7 +26,7 @@ namespace Etherna.SwarmSdk.JsonConverters
             if (reader.TokenType != JsonTokenType.String)
                 throw new JsonException();
 
-            return reader.GetString()!;
+            return JsonModelBuilder.Build(reader.GetString()!, EncryptionKey256.FromString);
         }
 
         public override EncryptionKey256 ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -34,7 +34,7 @@ namespace Etherna.SwarmSdk.JsonConverters
             if (reader.TokenType != JsonTokenType.PropertyName)
                 throw new JsonException();
 
-            return reader.GetString()!;
+            return JsonModelBuilder.Build(reader.GetString()!, EncryptionKey256.FromString);
         }
 
         public override void Write(Utf8JsonWriter writer, EncryptionKey256 value, JsonSerializerOptions options)

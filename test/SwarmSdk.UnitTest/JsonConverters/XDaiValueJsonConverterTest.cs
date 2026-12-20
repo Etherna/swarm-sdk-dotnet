@@ -21,12 +21,27 @@ namespace Etherna.SwarmSdk.JsonConverters
     {
         // Consts.
         private const string TenThousandXDaiInWei = "10000000000000000000000"; //1e22 wei, above long.MaxValue (9.2e18)
+        private static readonly JsonSerializerOptions FloatOptions = new()
+        {
+            Converters = { new XDaiValueJsonConverter(NumericFormat.AsFloat) }
+        };
         private static readonly JsonSerializerOptions IntegerOptions = new()
         {
             Converters = { new XDaiValueJsonConverter(NumericFormat.AsInteger) }
         };
 
         // Tests.
+        [Fact]
+        public void AsFloatRejectsANumberOutOfTheDecimalRange()
+        {
+            // Run.
+            var exception = Assert.Throws<JsonException>(
+                () => JsonSerializer.Deserialize<XDaiValue>("1e30", FloatOptions));
+
+            // Assert.
+            Assert.NotNull(exception.InnerException);
+        }
+
         [Fact]
         public void AsIntegerRoundTripsAValueAboveLongMaxValue()
         {

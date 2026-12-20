@@ -26,7 +26,7 @@ namespace Etherna.SwarmSdk.JsonConverters
             if (reader.TokenType != JsonTokenType.String)
                 throw new JsonException();
 
-            return PostageStamp.FromString(reader.GetString()!);
+            return JsonModelBuilder.Build(reader.GetString()!, PostageStamp.FromString);
         }
 
         public override void Write(Utf8JsonWriter writer, PostageStamp value, JsonSerializerOptions options)
