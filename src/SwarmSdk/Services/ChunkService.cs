@@ -153,13 +153,15 @@ namespace Etherna.SwarmSdk.Services
             IChunkStore? chunkStore = null,
             CancellationToken cancellationToken = default)
         {
-            // Get all files from directory.
-            var files = Directory.GetFiles(directoryPath, "", SearchOption.AllDirectories);
+            // Get all files from directory, each local path by its path in the manifest.
+            //a Swarm path has its own separator, whatever the one of the system is
+            var filePaths = Directory.GetFiles(directoryPath, "", SearchOption.AllDirectories).ToDictionary(
+                f => Path.GetRelativePath(directoryPath, f).Replace(Path.DirectorySeparatorChar, SwarmAddress.Separator));
 
             // Evaluate upload.
             return UploadDirectoryAsync(
-                files.Select(f => Path.GetRelativePath(directoryPath, f)).ToArray(),
-                f =>  File.OpenRead(Path.Combine(directoryPath, f)),
+                [.. filePaths.Keys],
+                f => File.OpenRead(filePaths[f]),
                 hasher,
                 indexFilename,
                 errorFilename,
@@ -238,7 +240,8 @@ namespace Etherna.SwarmSdk.Services
                     chunkCuncorrency);
                 
                 var fileContentType = FileContentTypeProvider.GetContentType(filePath);
-                var fileName = Path.GetFileName(filePath);
+                //the name follows the last separator of a Swarm path: Path.GetFileName cuts at the ones of the system
+                var fileName = filePath[(filePath.AsSpan().LastIndexOf(SwarmAddress.Separator) + 1)..];
                 var fileStream = getFileStream(filePath);
                 await using (fileStream.ConfigureAwait(false))
                 {

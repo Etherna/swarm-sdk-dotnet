@@ -9,8 +9,14 @@ jobs:
   verify-aot:
     uses: ./.github/workflows/aot-compatibility.yml
 
+  # The job below runs the tests on Linux itself, on the build it packs.
+  test-windows:
+    uses: ./.github/workflows/tests.yml
+    with:
+      windows-only: true
+
   build-test-package:
-    needs: verify-aot
+    needs: [verify-aot, test-windows]
     runs-on: ubuntu-latest
 
     steps:

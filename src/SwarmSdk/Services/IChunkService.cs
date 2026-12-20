@@ -85,7 +85,9 @@ namespace Etherna.SwarmSdk.Services
             CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// Evaluate the result uploading a directory
+        /// Evaluate the result uploading a directory. Each file takes as path in the manifest its path relative to
+        /// the directory, with '/' as separator whatever the one of the system is: a directory gives the same
+        /// manifest on every system
         /// </summary>
         /// <param name="directoryPath">The directory to upload</param>
         /// <param name="indexFilename">The index default file</param>
@@ -114,7 +116,7 @@ namespace Etherna.SwarmSdk.Services
         /// <summary>
         /// Evaluate the result uploading a directory
         /// </summary>
-        /// <param name="fileNames">The list of files names</param>
+        /// <param name="fileNames">The paths of the files in the manifest, with '/' as separator</param>
         /// <param name="getFileStream">Return a file stream from its name</param>
         /// <param name="indexFilename">The index default file</param>
         /// <param name="errorFilename">The error default file</param>
