@@ -18,6 +18,7 @@ using Etherna.SwarmSdk.Stores;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,7 +44,7 @@ namespace Etherna.SwarmSdk.Chunks
         private readonly byte[][] shardsBuffer; //byte[i] could be null when relative chunk is not present
         private readonly int[] fetchedLengths; //0 when the shard was not fetched: absent, or recovered
         private readonly bool[] requestedShards; //true when the shard was asked to the store
-        private readonly List<Exception> readFailures = []; //the reads that failed with an error, not a not found
+        private readonly List<Exception> readFailures = []; //the reads failed with an error or not answered in time
 
         private readonly int dataShardsAmount;
         private readonly TimeProvider timeProvider;
@@ -137,10 +138,11 @@ namespace Etherna.SwarmSdk.Chunks
         /// <param name="firstStrategy">First strategy to try. None is not allowed</param>
         /// <param name="strategyFallback">When true and a strategy fails, fallback to try the next</param>
         /// <param name="customFetchTimeout">Optional custom timeout for each chunk read: a read that doesn't answer in time
-        /// fails its shards, as a chunk not found</param>
+        /// fails its shards, as a read that fails with an error</param>
         /// <param name="cancellationToken">Cancellation token</param>
         /// <exception cref="SwarmChunksNotFoundException">No strategy obtained the data shards: it lists the shards
-        /// asked and not obtained</exception>
+        /// asked and not obtained, and has as its cause the reads that failed with an error or didn't answer in time,
+        /// the latter as a <see cref="TimeoutException"/></exception>
         public async Task FetchChunksAsync(
             RedundancyStrategy firstStrategy,
             bool strategyFallback,
@@ -330,7 +332,7 @@ namespace Etherna.SwarmSdk.Chunks
         /// <param name="firstStrategy">First strategy to try. None is not allowed</param>
         /// <param name="strategyFallback">When true and a strategy fails, fallback to try the next</param>
         /// <param name="customFetchTimeout">Optional custom timeout for each chunk read: a read that doesn't answer in time
-        /// fails its shards, as a chunk not found</param>
+        /// fails its shards, as a read that fails with an error</param>
         /// <param name="cancellationToken">Cancellation token</param>
         /// <returns>Succeeded recovery</returns>
         public async Task<bool> TryFetchChunksAsync(
@@ -444,8 +446,9 @@ namespace Etherna.SwarmSdk.Chunks
         }
 
         /// <summary>
-        /// Read a chunk. A read that doesn't answer in time gives no chunk, as a chunk not found; a read that fails with
-        /// an error gives no chunk and the error. Only the cancellation of the token propagates
+        /// Read a chunk. A read that fails with an error gives no chunk and the error, and so does a read that doesn't
+        /// answer in time, whose error is a <see cref="TimeoutException"/> naming the chunk and the bound: nothing says
+        /// that the chunk doesn't exist. Only the cancellation of the token propagates
         /// </summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types")]
         private async Task<(SwarmHash Hash, SwarmChunk? Chunk, Exception? Failure)> FetchChunkAsync(
@@ -459,10 +462,14 @@ namespace Etherna.SwarmSdk.Chunks
             {
                 return (hash, await chunkStore.TryGetAsync(hash, linkedCts.Token).ConfigureAwait(false), null);
             }
-            catch (OperationCanceledException) when (
+            catch (OperationCanceledException e) when (
                 timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
-                return (hash, null, null);
+                return (hash, null, new TimeoutException(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The read of chunk {hash} did not complete within {timeout.TotalSeconds:0.###} s"),
+                    e));
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
@@ -616,7 +623,8 @@ namespace Etherna.SwarmSdk.Chunks
             // for its own reads and for the ones the strategies before left running, and leaves those still running to
             // the next strategy: the fetch cancels them when it ends. A read that doesn't answer in time, or that fails
             // with an error, fails its shards as a chunk not found, and the next strategy doesn't ask it again. The
-            // errors are the cause of the not found, when no strategy succeeds.
+            // errors, a timeout for a read not answered in time, are the cause of the not found, when no strategy
+            // succeeds.
             foreach (var hash in hashesToQuery)
                 foreach (var i in hashIndexesMap[hash])
                     requestedShards[i] = true;
