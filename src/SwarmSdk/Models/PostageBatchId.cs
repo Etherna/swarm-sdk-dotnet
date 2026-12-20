@@ -41,14 +41,17 @@ namespace Etherna.SwarmSdk.Models
             byteId = batchId;
         }
         
+        /// <summary>
+        /// Parse a postage batch id from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of a postage batch id</exception>
         public PostageBatchId(string batchId)
         {
             ArgumentNullException.ThrowIfNull(batchId);
             
             byteId = batchId.HexToByteArray();
-            
             if (byteId.Length != BatchIdSize)
-                throw new ArgumentOutOfRangeException(nameof(batchId));
+                throw new FormatException($"A postage batch id is {BatchIdSize} bytes long, not {byteId.Length}");
         }
         
         // Static properties.

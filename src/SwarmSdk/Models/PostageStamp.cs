@@ -112,7 +112,20 @@ namespace Etherna.SwarmSdk.Models
 
             return new PostageStamp(batchId, stampBucketIndex, timeStamp, signature);
         }
-        public static PostageStamp FromString(string value) => FromByteArray(value.HexToByteArray());
+        /// <summary>
+        /// Parse a postage stamp from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of a postage stamp</exception>
+        public static PostageStamp FromString(string value)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+
+            var bytes = value.HexToByteArray();
+            if (bytes.Length != StampSize)
+                throw new FormatException($"A postage stamp is {StampSize} bytes long, not {bytes.Length}");
+
+            return FromByteArray(bytes);
+        }
         public static PostageStamp Parse(string s, IFormatProvider? provider) => FromString(s);
         public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out PostageStamp result)
         {

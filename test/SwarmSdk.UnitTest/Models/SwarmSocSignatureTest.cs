@@ -57,7 +57,7 @@ namespace Etherna.SwarmSdk.Models
         [Fact]
         public void ConstructorRejectsInvalidHex()
         {
-            Assert.Throws<ArgumentException>(() => new SwarmSocSignature("not-hex"));
+            Assert.Throws<FormatException>(() => new SwarmSocSignature("not-hex"));
         }
 
         [Fact]

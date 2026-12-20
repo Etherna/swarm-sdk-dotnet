@@ -41,21 +41,17 @@ namespace Etherna.SwarmSdk.Models
             byteTopic = topic;
         }
 
+        /// <summary>
+        /// Parse a feed topic from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of a feed topic</exception>
         public SwarmFeedTopic(string topic)
         {
             ArgumentNullException.ThrowIfNull(topic);
             
-            try
-            {
-                byteTopic = topic.HexToByteArray();
-            }
-            catch (FormatException)
-            {
-                throw new ArgumentException("Invalid hex", nameof(topic));
-            }
-            
+            byteTopic = topic.HexToByteArray();
             if (!IsValidTopic(byteTopic))
-                throw new ArgumentOutOfRangeException(nameof(topic));
+                throw new FormatException($"A feed topic is {TopicSize} bytes long, not {byteTopic.Length}");
         }
 
         // Methods.

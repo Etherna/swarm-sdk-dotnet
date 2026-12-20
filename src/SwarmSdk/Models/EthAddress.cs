@@ -43,11 +43,15 @@ namespace Etherna.SwarmSdk.Models
             byteAddress = address;
         }
 
+        /// <summary>
+        /// Parse an address from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of an address</exception>
         public EthAddress(string address)
         {
             ArgumentNullException.ThrowIfNull(address);
             if (!IsValidAddress(address))
-                throw new ArgumentOutOfRangeException(nameof(address));
+                throw new FormatException($"An address is the hex of {AddressSize} bytes");
 
             byteAddress = address.HexToByteArray();
         }

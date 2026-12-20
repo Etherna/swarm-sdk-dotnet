@@ -44,21 +44,17 @@ namespace Etherna.SwarmSdk.Models
             byteAddress = address;
         }
 
+        /// <summary>
+        /// Parse an overlay address from its hex string, with or without the "0x" prefix
+        /// </summary>
+        /// <exception cref="FormatException">The string is not the hex of an overlay address</exception>
         public SwarmOverlayAddress(string address)
         {
             ArgumentNullException.ThrowIfNull(address);
             
-            try
-            {
-                byteAddress = address.HexToByteArray();
-            }
-            catch (FormatException)
-            {
-                throw new ArgumentException("Invalid address", nameof(address));
-            }
-            
+            byteAddress = address.HexToByteArray();
             if (!IsValidAddress(byteAddress))
-                throw new ArgumentOutOfRangeException(nameof(address));
+                throw new FormatException($"An overlay address is {AddressSize} bytes long, not {byteAddress.Length}");
         }
         
         // Static properties.

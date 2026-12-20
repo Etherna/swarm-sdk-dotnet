@@ -25,10 +25,10 @@ namespace Etherna.SwarmSdk.JsonConverters
     {
         // Static methods.
         /// <summary>
-        /// Build a model from a value read in a JSON document. A value its builder refuses, with an
-        /// <see cref="ArgumentException"/>, a <see cref="FormatException"/> or an <see cref="OverflowException"/>,
-        /// is refused with a <see cref="JsonException"/> carrying that exception as its inner one. It is given no
-        /// message: the serializer then writes its own, with the path of the value in the document.
+        /// Build a model from a value read in a JSON document. A value its builder refuses, with a
+        /// <see cref="FormatException"/> or an <see cref="OverflowException"/>, is refused with a
+        /// <see cref="JsonException"/> carrying that exception as its inner one. It is given no message: the
+        /// serializer then writes its own, with the path of the value in the document.
         /// </summary>
         /// <param name="value">The value read in the document</param>
         /// <param name="builder">The builder of the model from the value</param>
@@ -39,7 +39,7 @@ namespace Etherna.SwarmSdk.JsonConverters
             {
                 return builder(value);
             }
-            catch (Exception e) when (e is ArgumentException or FormatException or OverflowException)
+            catch (Exception e) when (e is FormatException or OverflowException)
             {
                 throw new JsonException(null, e);
             }
