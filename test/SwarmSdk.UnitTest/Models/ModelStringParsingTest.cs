@@ -30,10 +30,32 @@ namespace Etherna.SwarmSdk.Models
         private const string ConstructorWay = "constructor";
         private const string FromStringWay = "FromString";
         private const string ImplicitConversionWay = "implicit conversion";
+        private const string IsValidWay = "IsValid";
         private const string ParseWay = "Parse";
+        private const string TryParseWay = "TryParse";
         private const string TypeConverterWay = "TypeConverter";
 
         // Fields.
+        /// <summary>
+        /// The lengths in bytes a hex string can have for each model parsing one
+        /// </summary>
+        private static readonly Dictionary<Type, int[]> HexSizes = new()
+        {
+            [typeof(EncryptionKey256)] = [EncryptionKey256.KeySize],
+            [typeof(EthAddress)] = [EthAddress.AddressSize],
+            [typeof(EthPrivateKey)] = [EthPrivateKey.KeySize],
+            [typeof(EthTxHash)] = [EthTxHash.HashSize],
+            [typeof(PostageBatchId)] = [PostageBatchId.BatchIdSize],
+            [typeof(PostageStamp)] = [PostageStamp.StampSize],
+            [typeof(SwarmAddress)] = [SwarmReference.PlainSize, SwarmReference.EncryptedSize],
+            [typeof(SwarmFeedTopic)] = [SwarmFeedTopic.TopicSize],
+            [typeof(SwarmHash)] = [SwarmHash.HashSize],
+            [typeof(SwarmOverlayAddress)] = [SwarmOverlayAddress.AddressSize],
+            [typeof(SwarmReference)] = [SwarmReference.PlainSize, SwarmReference.EncryptedSize],
+            [typeof(SwarmSocIdentifier)] = [SwarmSocIdentifier.IdentifierSize],
+            [typeof(SwarmSocSignature)] = [SwarmSocSignature.SignatureSize]
+        };
+
         private static readonly Dictionary<Type, Dictionary<string, Func<string, object>>> Parsers = new()
         {
             [typeof(BzzValue)] = BuildParsers(BzzValue.FromString),
@@ -64,6 +86,22 @@ namespace Etherna.SwarmSdk.Models
             [typeof(XDaiValue)] = BuildParsers(XDaiValue.FromString)
         };
 
+        private static readonly Dictionary<Type, Dictionary<string, Func<string, bool>>> Validators = new()
+        {
+            [typeof(EncryptionKey256)] = BuildValidators<EncryptionKey256>(EncryptionKey256.IsValidKey),
+            [typeof(EthAddress)] = BuildValidators<EthAddress>(EthAddress.IsValidAddress),
+            [typeof(EthTxHash)] = BuildValidators<EthTxHash>(EthTxHash.IsValidHash),
+            [typeof(PostageBatchId)] = BuildValidators<PostageBatchId>(),
+            [typeof(PostageStamp)] = BuildValidators<PostageStamp>(),
+            [typeof(SwarmAddress)] = BuildValidators<SwarmAddress>(),
+            [typeof(SwarmFeedTopic)] = BuildValidators<SwarmFeedTopic>(SwarmFeedTopic.IsValidTopic),
+            [typeof(SwarmHash)] = BuildValidators<SwarmHash>(SwarmHash.IsValidHash),
+            [typeof(SwarmOverlayAddress)] = BuildValidators<SwarmOverlayAddress>(SwarmOverlayAddress.IsValidAddress),
+            [typeof(SwarmReference)] = BuildValidators<SwarmReference>(SwarmReference.IsValidReference),
+            [typeof(SwarmSocIdentifier)] = BuildValidators<SwarmSocIdentifier>(SwarmSocIdentifier.IsValidIdentifier),
+            [typeof(SwarmSocSignature)] = BuildValidators<SwarmSocSignature>(SwarmSocSignature.IsValidSignature)
+        };
+
         // Data.
         public static TheoryData<Type, string> AmountParsers
         {
@@ -76,6 +114,12 @@ namespace Etherna.SwarmSdk.Models
                 return data;
             }
         }
+
+        public static TheoryData<Type, string, string> HexStringsWithADigitMissingByParser =>
+            BuildHexStringsWithADigitMissing(Parsers);
+
+        public static TheoryData<Type, string, string> HexStringsWithADigitMissingByValidator =>
+            BuildHexStringsWithADigitMissing(Validators);
 
         public static TheoryData<Type, string, string> MalformedStrings
         {
@@ -109,6 +153,26 @@ namespace Etherna.SwarmSdk.Models
         }
 
         // Tests.
+        /// <summary>
+        /// A hex string with a digit less than a model has is no string of the model: completed with a digit to an even
+        /// number of them it has the length of the model, and it would be read as another value
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(HexStringsWithADigitMissingByValidator))]
+        public void AHexStringWithADigitMissingIsNotValid(Type modelType, string way, string value)
+        {
+            // Run & Assert.
+            Assert.False(Validators[modelType][way](value));
+        }
+
+        [Theory]
+        [MemberData(nameof(HexStringsWithADigitMissingByParser))]
+        public void AHexStringWithADigitMissingIsRefusedWithAFormatException(Type modelType, string way, string value)
+        {
+            // Run & Assert.
+            Assert.Throws<FormatException>(() => Parsers[modelType][way](value));
+        }
+
         [Theory]
         [MemberData(nameof(MalformedStrings))]
         public void AMalformedStringIsRefusedWithAFormatException(Type modelType, string way, string value)
@@ -138,6 +202,21 @@ namespace Etherna.SwarmSdk.Models
 
         // Helpers.
         /// <summary>
+        /// For each model parsing a hex string and each of its given ways, the string of each length of the model with
+        /// a digit missing
+        /// </summary>
+        private static TheoryData<Type, string, string> BuildHexStringsWithADigitMissing<TWay>(
+            Dictionary<Type, Dictionary<string, TWay>> ways)
+        {
+            var data = new TheoryData<Type, string, string>();
+            foreach (var (modelType, modelWays) in ways)
+            foreach (var way in modelWays.Keys)
+            foreach (var size in HexSizes.GetValueOrDefault(modelType, []))
+                data.Add(modelType, way, new string('a', size * 2 - 1));
+            return data;
+        }
+
+        /// <summary>
         /// The ways a model parses a string, by name: the ones every parsable model has, and its constructor and
         /// implicit conversion from a string when it has them
         /// </summary>
@@ -160,6 +239,24 @@ namespace Etherna.SwarmSdk.Models
                 parsers[ImplicitConversionWay] = value => implicitConversion(value);
 
             return parsers;
+        }
+
+        /// <summary>
+        /// The ways a model tells whether a string is one of its own without throwing, by name: the one every
+        /// parsable model has, and its check of a string when it has one
+        /// </summary>
+        private static Dictionary<string, Func<string, bool>> BuildValidators<TModel>(
+            Func<string, bool>? isValid = null)
+            where TModel : struct, IParsable<TModel>
+        {
+            var validators = new Dictionary<string, Func<string, bool>>
+            {
+                [TryParseWay] = value => TModel.TryParse(value, null, out _)
+            };
+            if (isValid is not null)
+                validators[IsValidWay] = isValid;
+
+            return validators;
         }
     }
 }

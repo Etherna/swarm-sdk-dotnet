@@ -27,15 +27,17 @@ namespace Etherna.SwarmSdk.Extensions
         /// <summary>
         /// Parse an hex string (with or without "0x" prefix) into its bytes.
         /// </summary>
-        /// <exception cref="FormatException">Thrown when the string is not valid hex.</exception>
+        /// <remarks>
+        /// A string with an odd number of digits is refused, as Go's <c>hex.DecodeString</c> does in a bee node:
+        /// completed with a digit, a value with a digit missing would be read as another value of the same length.
+        /// </remarks>
+        /// <exception cref="FormatException">
+        /// Thrown when the string is not valid hex, or has an odd number of digits.
+        /// </exception>
         public static byte[] HexToByteArray(this string value)
         {
             ArgumentNullException.ThrowIfNull(value);
-
-            var hex = value.RemoveHexPrefix();
-            if (hex.Length % 2 != 0)
-                hex = "0" + hex;
-            return Convert.FromHexString(hex);
+            return Convert.FromHexString(value.RemoveHexPrefix());
         }
 
         public static bool IsHex(this string value)
