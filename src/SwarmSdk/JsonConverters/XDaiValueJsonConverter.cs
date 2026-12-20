@@ -30,14 +30,14 @@ namespace Etherna.SwarmSdk.JsonConverters
             reader.TokenType switch
             {
                 JsonTokenType.Number when valueFormat == NumericFormat.AsFloat =>
-                    XDaiValue.FromDouble(reader.GetDouble()),
+                    JsonModelBuilder.Build(reader.GetDouble(), XDaiValue.FromDouble),
                 JsonTokenType.Number when valueFormat == NumericFormat.AsInteger =>
                     reader.GetDecimal() switch
                     {
                         var wei when wei == decimal.Truncate(wei) => XDaiValue.FromWeiDecimal(wei),
                         _ => throw new JsonException("The integer format requires an integral number")
                     },
-                JsonTokenType.String => XDaiValue.FromWeiString(reader.GetString()!),
+                JsonTokenType.String => JsonModelBuilder.Build(reader.GetString()!, XDaiValue.FromWeiString),
                 _ => throw new JsonException()
             };
 

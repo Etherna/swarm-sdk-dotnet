@@ -26,7 +26,7 @@ namespace Etherna.SwarmSdk.JsonConverters
             if (reader.TokenType != JsonTokenType.String)
                 throw new JsonException();
 
-            return reader.GetString()!;
+            return JsonModelBuilder.Build(reader.GetString()!, SwarmOverlayAddress.FromString);
         }
 
         public override SwarmOverlayAddress ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -34,7 +34,7 @@ namespace Etherna.SwarmSdk.JsonConverters
             if (reader.TokenType != JsonTokenType.PropertyName)
                 throw new JsonException();
 
-            return reader.GetString()!;
+            return JsonModelBuilder.Build(reader.GetString()!, SwarmOverlayAddress.FromString);
         }
 
         public override void Write(Utf8JsonWriter writer, SwarmOverlayAddress value, JsonSerializerOptions options)
