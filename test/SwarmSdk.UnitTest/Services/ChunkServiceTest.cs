@@ -24,6 +24,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -168,6 +169,88 @@ namespace Etherna.SwarmSdk.Services
 
             // Assert.
             Assert.Equal(writes, count);
+        }
+
+        /// <summary>
+        /// A Swarm path has '/' as separator, a local path the one of its system: a directory gives the manifest of
+        /// its files added by their names, each one read at its local path. The two differ only where the separator
+        /// of the system isn't '/': on Windows, where the suite runs too
+        /// </summary>
+        [Fact]
+        public async Task UploadDirectoryAsyncGivesADirectoryTheManifestOfItsFilesAddedByTheirNames()
+        {
+            // Setup.
+            var contents = new Dictionary<string, string>
+            {
+                ["root.txt"] = "root",
+                ["sub/deep/page.html"] = "page of a directory of sub",
+                ["sub/file.txt"] = "file of sub"
+            };
+            var chunkService = new ChunkService();
+            var chunkStore = new MemoryChunkStore();
+            var expected = await chunkService.UploadDirectoryAsync(
+                [.. contents.Keys],
+                path => new MemoryStream(Encoding.UTF8.GetBytes(contents[path])),
+                new Hasher());
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                foreach (var (path, content) in contents)
+                {
+                    var localPath = Path.Combine([directory.FullName, .. path.Split(SwarmAddress.Separator)]);
+                    Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+                    await File.WriteAllTextAsync(localPath, content);
+                }
+
+                // Run.
+                var result = await chunkService.UploadDirectoryAsync(
+                    directory.FullName,
+                    new Hasher(),
+                    chunkStore: chunkStore);
+
+                // Assert.
+                foreach (var (path, content) in contents)
+                {
+                    using var stream = await chunkService.GetFileStreamFromAddressAsync(
+                        new SwarmAddress(result.Reference, path),
+                        ManifestPathResolver.IdentityResolver,
+                        chunkStore,
+                        RedundancyLevel.None);
+                    using var reader = new StreamReader(stream);
+                    Assert.Equal(content, await reader.ReadToEndAsync());
+                }
+                Assert.Equal(expected.Reference, result.Reference);
+            }
+            finally
+            {
+                directory.Delete(true);
+            }
+        }
+
+        /// <summary>
+        /// The name of a file is what follows the last '/' of its path, on every system: a '\' is a character of the
+        /// name, also where the system takes it as a separator of its own paths
+        /// </summary>
+        [Fact]
+        public async Task UploadDirectoryAsyncNamesAFileAfterTheLastSlashOfItsPath()
+        {
+            // Setup.
+            var chunkStore = new MemoryChunkStore();
+
+            // Run.
+            var result = await new ChunkService().UploadDirectoryAsync(
+                ["dir/a\\b.txt"],
+                _ => new MemoryStream(),
+                new Hasher(),
+                chunkStore: chunkStore);
+
+            // Assert.
+            Assert.Equal(
+                "a\\b.txt",
+                await SwarmAddressResolver.TryGetFileNameAsync(
+                    new SwarmAddress(result.Reference, "dir/a\\b.txt"),
+                    chunkStore,
+                    RedundancyLevel.None));
         }
 
         [Fact]

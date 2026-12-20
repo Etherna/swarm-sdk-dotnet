@@ -1,0 +1,49 @@
+name: Tests
+
+# Runs the unit tests on Linux and on Windows. On Linux a local path has the separator of a Swarm path: what depends
+# on the system, like the separator of a path, shows only on Windows.
+# Also invoked as a reusable workflow by the deploy workflows, which block on its result. They test on Linux
+# themselves, the build they pack, and ask here for the run on Windows alone.
+# Push to dev is not listed here because the unstable deploy workflow already runs it on that branch.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_call:
+    inputs:
+      windows-only:
+        description: Skip the run on Linux, for a caller that runs the tests there itself
+        type: boolean
+        default: false
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+
+    # A system that fails must not cancel the other one: which of them fail tells what depends on the system.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.windows-only && '["windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build with dotnet
+        run: dotnet build --configuration Release
+
+      - name: Run tests
+        run: dotnet test --configuration Release --no-build
