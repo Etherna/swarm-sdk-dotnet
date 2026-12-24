@@ -232,6 +232,15 @@ namespace Etherna.SwarmSdk.Models
                         UriKind.Absolute,
                         true),
                     
+                    // RelativeOrAbsolute, not rooted, starting with a hash with a digit missing.
+                    new("000000000000000000000000000000000000000000000000000000000000000/not/rooted/path",
+                        UriKind.RelativeOrAbsolute,
+                        null,
+                        null,
+                        "000000000000000000000000000000000000000000000000000000000000000/not/rooted/path",
+                        UriKind.Relative,
+                        false),
+                    
                     // RelativeOrAbsolute, rooted, starting with hash.
                     new("/0000000000000000000000000000000000000000000000000000000000000000/rooted/path",
                         UriKind.RelativeOrAbsolute,

@@ -144,6 +144,20 @@ namespace Etherna.SwarmSdk.Manifest
         }
 
         [Fact]
+        public async Task ResolveReferenceAsync_FromHashStringWithADigitMissing_ThrowsFormatException()
+        {
+            // Setup.
+            const string hashString = "123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            var chunkStoreMock = new Mock<IReadOnlyChunkStore>(MockBehavior.Strict);
+
+            // Run & Assert.
+            await Assert.ThrowsAsync<FormatException>(
+                () => SwarmAddressResolver.ResolveReferenceAsync(
+                    hashString,
+                    chunkStoreMock.Object));
+        }
+
+        [Fact]
         public async Task ResolveReferenceAsync_ThroughALargeNodeMissingAChunk_RecoversItFromItsParities()
         {
             // Setup.
